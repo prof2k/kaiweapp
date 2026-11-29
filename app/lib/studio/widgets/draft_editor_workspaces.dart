@@ -1156,7 +1156,10 @@ class _ReviewListSection extends StatelessWidget {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(item, style: const TextStyle(height: 1.65)),
+                  child: KaiweCourseText(
+                    item,
+                    style: const TextStyle(height: 1.65),
+                  ),
                 ),
               ],
             ),
@@ -1199,7 +1202,7 @@ class _PreviewLessonReviewCard extends StatelessWidget {
                       style: const TextStyle(letterSpacing: 8, fontSize: 11),
                     ),
                     const SizedBox(height: 14),
-                    Text(
+                    KaiweCourseText(
                       lesson.title,
                       style: const TextStyle(
                         fontFamily: 'Slippery Trial',

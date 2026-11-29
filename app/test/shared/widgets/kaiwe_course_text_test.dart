@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
-import 'package:kaiwe/shared/widgets/kaiwe_math_text.dart';
+import 'package:kaiwe/shared/widgets/kaiwe_course_text.dart';
 
 void main() {
   testWidgets('renders inline LaTeX with the math-aware renderer', (
@@ -10,7 +10,7 @@ void main() {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
-          body: KaiweMathText(
+          body: KaiweCourseText(
             r'The fraction is $\frac{1}{4}$.',
             style: TextStyle(fontSize: 15),
           ),
@@ -19,7 +19,7 @@ void main() {
     );
 
     final markdown = tester.widget<GptMarkdown>(find.byType(GptMarkdown));
-    expect(markdown.useDollarSignsForLatex, isTrue);
+    expect(markdown.data, r'The fraction is \(\frac{1}{4}\).');
     expect(tester.takeException(), isNull);
   });
 
@@ -29,7 +29,7 @@ void main() {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
-          body: KaiweMathText(
+          body: KaiweCourseText(
             'A fraction describes equal parts of a whole.',
             style: TextStyle(fontSize: 15),
           ),
@@ -44,8 +44,17 @@ void main() {
     );
   });
 
-  test('does not treat a currency amount as LaTeX', () {
-    expect(KaiweMathText.containsLatex(r'The material costs $1.'), isFalse);
-    expect(KaiweMathText.containsLatex(r'The ratio is $\frac{3}{5}$.'), isTrue);
+  testWidgets('preserves currency when rendering Markdown', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: KaiweCourseText(r'**Cost:** $5 or $10.')),
+      ),
+    );
+
+    final markdown = tester.widget<GptMarkdown>(find.byType(GptMarkdown));
+    expect(markdown.useDollarSignsForLatex, isFalse);
+    final price = tester.widget<Text>(find.text(r'Cost: $5 or $10.'));
+    final spans = price.textSpan! as TextSpan;
+    expect(spans.children!.first.style!.fontWeight, FontWeight.bold);
   });
 }

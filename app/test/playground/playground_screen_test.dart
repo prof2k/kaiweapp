@@ -19,7 +19,7 @@ import 'package:kaiwe/playground/view_models/playground_view_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('wrong choice shows its explanation beside the question', (
+  testWidgets('lesson text, quiz choices and feedback render course markup', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -30,18 +30,32 @@ void main() {
       type: LessonBlockType.multipleChoice,
       question: QuestionBlock(
         id: 'fraction-question',
-        question: 'What does a fraction describe?',
-        options: ['Only complete things', 'Equal parts of a whole'],
+        question: 'What does a *fraction* describe?',
+        options: [
+          r'**Whole** $\rightarrow$ complete',
+          'Equal parts of a whole',
+        ],
         correctIndex: 1,
         hint: 'Think about equal parts.',
         explanations: {
-          0: 'Complete things are counted with whole numbers, not fractions.',
+          0: r'**Try again:** fraction $\to$ equal parts.',
           1: 'Yes. Fractions describe equal parts of a whole.',
         },
       ),
     );
     final package = _packageWithLessons(const [
-      LessonDraft(id: 'fraction-lesson', title: 'Fractions', blocks: [block]),
+      LessonDraft(
+        id: 'fraction-lesson',
+        title: 'Fractions',
+        blocks: [
+          LessonBlock(
+            id: 'fraction-intro',
+            type: LessonBlockType.paragraph,
+            text: '## Teaching Sequence\n\n- **Divide** into equal parts.',
+          ),
+          block,
+        ],
+      ),
     ]);
     final services = KaiweServices(
       inferenceRouter: const InferenceRouter(clients: []),
@@ -67,6 +81,13 @@ void main() {
     final wrongChoice = find.byKey(
       const ValueKey('playground-choice:fraction-check:0'),
     );
+    expect(find.text('Teaching Sequence'), findsOneWidget);
+    expect(find.text('Divide into equal parts.'), findsOneWidget);
+    expect(find.text('What does a fraction describe?'), findsOneWidget);
+    expect(
+      find.descendant(of: wrongChoice, matching: find.text('Whole → complete')),
+      findsOneWidget,
+    );
     await tester.ensureVisible(wrongChoice);
     await tester.tap(wrongChoice);
     await tester.pump(const Duration(milliseconds: 100));
@@ -78,12 +99,7 @@ void main() {
       find.byKey(const ValueKey('playground-feedback:fraction-check')),
       findsOneWidget,
     );
-    expect(
-      find.text(
-        'Complete things are counted with whole numbers, not fractions.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('Try again: fraction → equal parts.'), findsOneWidget);
     expect(
       find.descendant(of: wrongChoice, matching: find.byIcon(Icons.close)),
       findsOneWidget,

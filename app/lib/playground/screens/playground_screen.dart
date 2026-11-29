@@ -17,6 +17,7 @@ import '../../shared/kaiwe_assets.dart';
 import '../../shared/widgets/ask_gemma.dart';
 import '../../shared/widgets/course_card.dart';
 import '../../shared/widgets/course_hero_header.dart';
+import '../../shared/widgets/kaiwe_course_text.dart';
 import '../../shared/widgets/kaiwe_grid_background.dart';
 import '../../shared/widgets/kaiwe_header.dart';
 import '../../studio/models/studio_course.dart';
@@ -986,7 +987,10 @@ class _OverviewSection extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(package.course.overview, style: const TextStyle(height: 1.8)),
+            KaiweCourseText(
+              package.course.overview,
+              style: const TextStyle(height: 1.8),
+            ),
             const SizedBox(height: 24),
             _PerformanceSummary(viewModel: viewModel),
             const SizedBox(height: 24),
@@ -1277,8 +1281,9 @@ class _ModuleRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    KaiweCourseText(
                       '${index + 1}. ${lesson.title}',
+                      inlineOnly: true,
                       style: const TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
@@ -1377,7 +1382,10 @@ class _LessonRunnerSection extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(lesson.title, style: const TextStyle(fontSize: 32)),
+                KaiweCourseText(
+                  lesson.title,
+                  style: const TextStyle(fontSize: 32),
+                ),
                 const SizedBox(height: 16),
                 _LessonMasteryBanner(status: mastery),
                 const SizedBox(height: 24),
@@ -1607,8 +1615,9 @@ class _LessonRail extends StatelessWidget {
                       color: selected ? Colors.white : KaiweColors.ink,
                     ),
                     const SizedBox(width: 8),
-                    Text(
+                    KaiweCourseText(
                       '${index + 1}. ${lesson.title}',
+                      inlineOnly: true,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1669,7 +1678,7 @@ class _ProgressSection extends StatelessWidget {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Text(
+                      child: KaiweCourseText(
                         viewModel.package.course.lessons[index].title,
                       ),
                     ),
@@ -1721,7 +1730,7 @@ class _LearningChip extends StatelessWidget {
         color: KaiweColors.greenSoft,
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Text(
+      child: KaiweCourseText(
         label,
         style: const TextStyle(color: KaiweColors.deepGreen, fontSize: 13),
       ),
@@ -1845,7 +1854,7 @@ class _HeadingBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 18),
-      child: Text(
+      child: KaiweCourseText(
         block.title ?? block.text ?? '',
         style: const TextStyle(
           fontFamily: 'Slippery Trial',
@@ -1862,6 +1871,21 @@ class _TextBlock extends StatelessWidget {
 
   final LessonBlock block;
 
+  String get _body {
+    final text = block.text ?? '';
+    final numbered = block.type == LessonBlockType.numberedList;
+    if (!numbered && block.type != LessonBlockType.bulletList) return text;
+
+    final items = text
+        .split(RegExp(r'\r?\n'))
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty);
+    return [
+      for (final (index, item) in items.indexed)
+        numbered ? '${index + 1}. $item' : '- $item',
+    ].join('\n');
+  }
+
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -1870,7 +1894,7 @@ class _TextBlock extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (block.title != null) ...[
-            Text(
+            KaiweCourseText(
               block.title!,
               style: const TextStyle(
                 fontFamily: 'Slippery Trial',
@@ -1880,8 +1904,8 @@ class _TextBlock extends StatelessWidget {
             ),
             const SizedBox(height: 10),
           ],
-          Text(
-            block.text ?? '',
+          KaiweCourseText(
+            _body,
             style: const TextStyle(fontSize: 17, height: 1.7),
           ),
         ],
@@ -1909,7 +1933,7 @@ class _HighlightBlock extends StatelessWidget {
           const Icon(Icons.auto_awesome, color: KaiweColors.blue),
           const SizedBox(width: 16),
           Expanded(
-            child: Text(
+            child: KaiweCourseText(
               block.text ?? '',
               style: const TextStyle(
                 color: KaiweColors.blue,
@@ -1941,7 +1965,7 @@ class _DefinitionsBlock extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          KaiweCourseText(
             block.title ?? 'Key Definitions',
             style: const TextStyle(fontSize: 20),
           ),
@@ -1949,18 +1973,7 @@ class _DefinitionsBlock extends StatelessWidget {
           for (final entry in block.items.entries)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: Text.rich(
-                TextSpan(
-                  text: '${entry.key}: ',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                  children: [
-                    TextSpan(
-                      text: entry.value,
-                      style: const TextStyle(fontWeight: FontWeight.w400),
-                    ),
-                  ],
-                ),
-              ),
+              child: KaiweCourseText('**${entry.key}:** ${entry.value}'),
             ),
         ],
       ),
@@ -2008,7 +2021,7 @@ class _MultipleChoiceBlock extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
+                child: KaiweCourseText(
                   question.question,
                   style: const TextStyle(fontSize: 20),
                 ),
@@ -2090,7 +2103,10 @@ class _InputBlock extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(block.prompt ?? '', style: const TextStyle(fontSize: 19)),
+          KaiweCourseText(
+            block.prompt ?? '',
+            style: const TextStyle(fontSize: 19),
+          ),
           const SizedBox(height: 16),
           TextField(
             controller: controller,
@@ -2162,7 +2178,9 @@ class _ActionBlock extends StatelessWidget {
             children: [
               Icon(icon, color: KaiweColors.green),
               const SizedBox(width: 16),
-              Expanded(child: Text(block.prompt ?? 'Show your work.')),
+              Expanded(
+                child: KaiweCourseText(block.prompt ?? 'Show your work.'),
+              ),
             ],
           );
           final action = KaiweActionButton(
@@ -2232,7 +2250,7 @@ class KaiweAnswerButton extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
             child: Row(
               children: [
-                Expanded(child: Text(label)),
+                Expanded(child: KaiweCourseText(label)),
                 Icon(
                   multiSelect
                       ? selected
@@ -2311,7 +2329,7 @@ class _TutorFeedback extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(message, style: const TextStyle(height: 1.55)),
+                KaiweCourseText(message, style: const TextStyle(height: 1.55)),
                 if (sourceLabel case final String label) ...[
                   const SizedBox(height: 6),
                   Text(label, style: Theme.of(context).textTheme.bodySmall),

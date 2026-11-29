@@ -16,6 +16,7 @@ void main() {
 
 Fractions describe equal parts such as $\frac{1}{2}$.
 
+- **Numerator** $\rightarrow$ top number.
 - Identify the numerator.
 - Identify the denominator.''';
     final sourcePackage = buildSampleFractionsPackage();
@@ -39,11 +40,14 @@ Fractions describe equal parts such as $\frac{1}{2}$.
 
     final renderedOverview = tester.widget<GptMarkdown>(
       find.byWidgetPredicate(
-        (widget) => widget is GptMarkdown && widget.data == overview,
+        (widget) =>
+            widget is GptMarkdown &&
+            widget.data.startsWith('## Topic Overview'),
       ),
     );
-    expect(renderedOverview.useDollarSignsForLatex, isTrue);
-    expect(find.text(overview), findsNothing);
+    expect(renderedOverview.data, contains(r'\(\frac{1}{2}\)'));
+    expect(find.text('Topic Overview'), findsOneWidget);
+    expect(find.text('Numerator → top number.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
