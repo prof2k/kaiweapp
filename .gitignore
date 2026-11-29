@@ -1,0 +1,7 @@
+.vscode
+.DS_Store
+/svgs
+*.profraw
+
+# Local Netlify state
+.netlify/

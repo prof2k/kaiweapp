@@ -1,0 +1,1409 @@
+[
+  {
+    "id": "agriculture_harvest",
+    "assetPath": "assets/course_icons/agriculture_harvest.svg",
+    "filename": "002-harvest.svg",
+    "sourcePack": "2084825-farming-and-gardening",
+    "categories": [
+      "agriculture"
+    ],
+    "keywords": [
+      "harvest",
+      "farming",
+      "agriculture",
+      "crop",
+      "2084825 farming and gardening"
+    ],
+    "accentColor": "#845335",
+    "darkAccentColor": "#544031"
+  },
+  {
+    "id": "agriculture_plants",
+    "assetPath": "assets/course_icons/agriculture_plants.svg",
+    "filename": "001-plants.svg",
+    "sourcePack": "2084825-farming-and-gardening",
+    "categories": [
+      "agriculture"
+    ],
+    "keywords": [
+      "agriculture",
+      "plants",
+      "farming",
+      "biology",
+      "2084825 farming and gardening"
+    ],
+    "accentColor": "#845335",
+    "darkAccentColor": "#544031"
+  },
+  {
+    "id": "agriculture_smart_farming",
+    "assetPath": "assets/course_icons/agriculture_smart_farming.svg",
+    "filename": "023-smart farming.svg",
+    "sourcePack": "2084825-farming-and-gardening",
+    "categories": [
+      "agriculture",
+      "ict"
+    ],
+    "keywords": [
+      "smart farming",
+      "agriculture",
+      "technology",
+      "farm",
+      "ict",
+      "2084825 farming and gardening",
+      "smart",
+      "farming"
+    ],
+    "accentColor": "#CDC3B4",
+    "darkAccentColor": "#7E817B"
+  },
+  {
+    "id": "arabic_language",
+    "assetPath": "assets/course_icons/arabic_language.svg",
+    "filename": "044-translation.svg",
+    "sourcePack": "4570300-translation",
+    "categories": [
+      "language"
+    ],
+    "keywords": [
+      "arabic",
+      "arabic language",
+      "translation",
+      "language",
+      "4570300 translation"
+    ],
+    "accentColor": "#ECE6F2",
+    "darkAccentColor": "#90959F"
+  },
+  {
+    "id": "basic_technology",
+    "assetPath": "assets/course_icons/basic_technology.svg",
+    "filename": "001-drill.svg",
+    "sourcePack": "1845925-carpenter-elements-and-tools",
+    "categories": [
+      "technical",
+      "technology"
+    ],
+    "keywords": [
+      "basic technology",
+      "technology",
+      "tools",
+      "drill",
+      "technical",
+      "1845925 carpenter elements and tools"
+    ],
+    "accentColor": "#CDD2E1",
+    "darkAccentColor": "#7E8995"
+  },
+  {
+    "id": "beauty_cosmetology",
+    "assetPath": "assets/course_icons/beauty_cosmetology.svg",
+    "filename": "028-dress.svg",
+    "sourcePack": "2117486-clothes",
+    "categories": [
+      "trade"
+    ],
+    "keywords": [
+      "beauty",
+      "cosmetology",
+      "dress",
+      "style",
+      "fashion",
+      "trade",
+      "2117486 clothes"
+    ],
+    "accentColor": "#FF808C",
+    "darkAccentColor": "#9B5A64"
+  },
+  {
+    "id": "biology_brain",
+    "assetPath": "assets/course_icons/biology_brain.svg",
+    "filename": "001-brain.svg",
+    "sourcePack": "4789063-human-body",
+    "categories": [
+      "science",
+      "biology"
+    ],
+    "keywords": [
+      "brain",
+      "biology",
+      "body",
+      "science",
+      "4789063 human body"
+    ],
+    "accentColor": "#FF637B",
+    "darkAccentColor": "#9B495A"
+  },
+  {
+    "id": "biology_cell",
+    "assetPath": "assets/course_icons/biology_cell.svg",
+    "filename": "038-cell.svg",
+    "sourcePack": "4789063-human-body",
+    "categories": [
+      "science",
+      "biology"
+    ],
+    "keywords": [
+      "biology",
+      "cell",
+      "organism",
+      "science",
+      "4789063 human body"
+    ],
+    "accentColor": "#FF8597",
+    "darkAccentColor": "#9B5D6A"
+  },
+  {
+    "id": "biology_dna",
+    "assetPath": "assets/course_icons/biology_dna.svg",
+    "filename": "030-dna.svg",
+    "sourcePack": "2864285-human-organs",
+    "categories": [
+      "science",
+      "biology"
+    ],
+    "keywords": [
+      "biology",
+      "dna",
+      "genetics",
+      "science",
+      "2864285 human organs"
+    ],
+    "accentColor": "#FFB5B8",
+    "darkAccentColor": "#9B787D"
+  },
+  {
+    "id": "business_economics",
+    "assetPath": "assets/course_icons/business_economics.svg",
+    "filename": "049-economics.svg",
+    "sourcePack": "4525740-maths",
+    "categories": [
+      "business"
+    ],
+    "keywords": [
+      "business",
+      "economics",
+      "commerce",
+      "money",
+      "4525740 maths"
+    ],
+    "accentColor": "#2F6B4F",
+    "darkAccentColor": "#224E40"
+  },
+  {
+    "id": "catering_craft",
+    "assetPath": "assets/course_icons/catering_craft.svg",
+    "filename": "050-chef.svg",
+    "sourcePack": "836392-cooking",
+    "categories": [
+      "home_economics",
+      "trade"
+    ],
+    "keywords": [
+      "catering craft",
+      "catering",
+      "chef",
+      "food service",
+      "home_economics",
+      "trade",
+      "836392 cooking"
+    ],
+    "accentColor": "#C8C6CD",
+    "darkAccentColor": "#7B8289"
+  },
+  {
+    "id": "citizenship_podium",
+    "assetPath": "assets/course_icons/citizenship_podium.svg",
+    "filename": "002-podium.svg",
+    "sourcePack": "4671617-education",
+    "categories": [
+      "civic",
+      "social"
+    ],
+    "keywords": [
+      "citizenship",
+      "citizenship and heritage",
+      "civic education",
+      "government",
+      "social and citizenship studies",
+      "podium",
+      "civic",
+      "social",
+      "4671617 education"
+    ],
+    "accentColor": "#8A4852",
+    "darkAccentColor": "#573942"
+  },
+  {
+    "id": "civic_government",
+    "assetPath": "assets/course_icons/civic_government.svg",
+    "filename": "002-podium.svg",
+    "sourcePack": "4671617-education",
+    "categories": [
+      "civic"
+    ],
+    "keywords": [
+      "civic",
+      "government",
+      "podium",
+      "social studies",
+      "4671617 education"
+    ],
+    "accentColor": "#8A4852",
+    "darkAccentColor": "#573942"
+  },
+  {
+    "id": "commerce_cart",
+    "assetPath": "assets/course_icons/commerce_cart.svg",
+    "filename": "023-cart.svg",
+    "sourcePack": "3258444-ecommerce",
+    "categories": [
+      "business"
+    ],
+    "keywords": [
+      "commerce",
+      "shopping",
+      "cart",
+      "business",
+      "3258444 ecommerce"
+    ],
+    "accentColor": "#A8B7D4",
+    "darkAccentColor": "#697A8D"
+  },
+  {
+    "id": "creative_arts_crayon",
+    "assetPath": "assets/course_icons/creative_arts_crayon.svg",
+    "filename": "016-crayon.svg",
+    "sourcePack": "4702805-scrapbooking",
+    "categories": [
+      "arts"
+    ],
+    "keywords": [
+      "creative arts",
+      "crayon",
+      "drawing",
+      "art",
+      "arts",
+      "4702805 scrapbooking"
+    ],
+    "accentColor": "#D4E8FC",
+    "darkAccentColor": "#8296A5"
+  },
+  {
+    "id": "creative_arts_palette",
+    "assetPath": "assets/course_icons/creative_arts_palette.svg",
+    "filename": "022-paint palette.svg",
+    "sourcePack": "4702805-scrapbooking",
+    "categories": [
+      "arts"
+    ],
+    "keywords": [
+      "creative arts",
+      "paint",
+      "palette",
+      "art",
+      "arts",
+      "4702805 scrapbooking"
+    ],
+    "accentColor": "#784132",
+    "darkAccentColor": "#4D352F"
+  },
+  {
+    "id": "english_book",
+    "assetPath": "assets/course_icons/english_book.svg",
+    "filename": "026-book.svg",
+    "sourcePack": "4688682-education",
+    "categories": [
+      "english",
+      "literature"
+    ],
+    "keywords": [
+      "book",
+      "english",
+      "literature",
+      "reading",
+      "4688682 education"
+    ],
+    "accentColor": "#825F55",
+    "darkAccentColor": "#524744"
+  },
+  {
+    "id": "english_dictionary",
+    "assetPath": "assets/course_icons/english_dictionary.svg",
+    "filename": "039-dictionary.svg",
+    "sourcePack": "4762149-learning",
+    "categories": [
+      "english",
+      "literature"
+    ],
+    "keywords": [
+      "dictionary",
+      "english",
+      "language",
+      "vocabulary",
+      "literature",
+      "4762149 learning"
+    ],
+    "accentColor": "#D5E7FD",
+    "darkAccentColor": "#8395A5"
+  },
+  {
+    "id": "english_discussion",
+    "assetPath": "assets/course_icons/english_discussion.svg",
+    "filename": "peopletalking.svg",
+    "sourcePack": "kaiwe-existing-icons",
+    "categories": [
+      "english",
+      "language"
+    ],
+    "keywords": [
+      "english studies",
+      "english language",
+      "discussion",
+      "speech",
+      "direct speech",
+      "indirect speech",
+      "grammar",
+      "language",
+      "english",
+      "kaiwe existing icons",
+      "peopletalking"
+    ],
+    "accentColor": "#FFB1A0",
+    "darkAccentColor": "#9B766F"
+  },
+  {
+    "id": "english_language",
+    "assetPath": "assets/course_icons/english_language.svg",
+    "filename": "018-language.svg",
+    "sourcePack": "4570300-translation",
+    "categories": [
+      "english",
+      "language"
+    ],
+    "keywords": [
+      "language",
+      "english",
+      "translation",
+      "grammar",
+      "4570300 translation"
+    ],
+    "accentColor": "#FF3377",
+    "darkAccentColor": "#9B2D57"
+  },
+  {
+    "id": "english_notebook",
+    "assetPath": "assets/course_icons/english_notebook.svg",
+    "filename": "038-notebook.svg",
+    "sourcePack": "4671617-education",
+    "categories": [
+      "english",
+      "literature"
+    ],
+    "keywords": [
+      "notebook",
+      "writing",
+      "english",
+      "notes",
+      "literature",
+      "4671617 education"
+    ],
+    "accentColor": "#C9CEE2",
+    "darkAccentColor": "#7C8795"
+  },
+  {
+    "id": "english_pencil",
+    "assetPath": "assets/course_icons/english_pencil.svg",
+    "filename": "023-pencil.svg",
+    "sourcePack": "4688682-education",
+    "categories": [
+      "english",
+      "arts"
+    ],
+    "keywords": [
+      "pencil",
+      "writing",
+      "english",
+      "drawing",
+      "arts",
+      "4688682 education"
+    ],
+    "accentColor": "#825F55",
+    "darkAccentColor": "#524744"
+  },
+  {
+    "id": "english_translation",
+    "assetPath": "assets/course_icons/english_translation.svg",
+    "filename": "001-translate.svg",
+    "sourcePack": "4570300-translation",
+    "categories": [
+      "english",
+      "language"
+    ],
+    "keywords": [
+      "translate",
+      "translation",
+      "language",
+      "english",
+      "yoruba",
+      "french",
+      "4570300 translation"
+    ],
+    "accentColor": "#404A80",
+    "darkAccentColor": "#2C3A5D"
+  },
+  {
+    "id": "fashion_garment",
+    "assetPath": "assets/course_icons/fashion_garment.svg",
+    "filename": "006-garment.svg",
+    "sourcePack": "2117486-clothes",
+    "categories": [
+      "trade",
+      "arts"
+    ],
+    "keywords": [
+      "fashion",
+      "garment",
+      "fashion design",
+      "garment making",
+      "clothes",
+      "trade",
+      "arts",
+      "2117486 clothes"
+    ],
+    "accentColor": "#98BA5C",
+    "darkAccentColor": "#5F7B48"
+  },
+  {
+    "id": "financial_accounting",
+    "assetPath": "assets/course_icons/financial_accounting.svg",
+    "filename": "002-income.svg",
+    "sourcePack": "3258444-ecommerce",
+    "categories": [
+      "business"
+    ],
+    "keywords": [
+      "financial accounting",
+      "accounting",
+      "income",
+      "finance",
+      "business",
+      "3258444 ecommerce"
+    ],
+    "accentColor": "#FEBD55",
+    "darkAccentColor": "#9A7D44"
+  },
+  {
+    "id": "foods_nutrition",
+    "assetPath": "assets/course_icons/foods_nutrition.svg",
+    "filename": "013-vegetables.svg",
+    "sourcePack": "2079248-healthy-food-and-vegan",
+    "categories": [
+      "home_economics",
+      "health"
+    ],
+    "keywords": [
+      "foods nutrition",
+      "foods & nutrition",
+      "nutrition",
+      "vegetables",
+      "healthy food",
+      "home_economics",
+      "health",
+      "2079248 healthy food and vegan"
+    ],
+    "accentColor": "#99D83E",
+    "darkAccentColor": "#608D36"
+  },
+  {
+    "id": "french_mandala",
+    "assetPath": "assets/course_icons/french_mandala.svg",
+    "filename": "mandala 1.svg",
+    "sourcePack": "kaiwe-existing-icons",
+    "categories": [
+      "language"
+    ],
+    "keywords": [
+      "french",
+      "french language",
+      "language",
+      "kaiwe existing icons",
+      "mandala",
+      "1"
+    ],
+    "accentColor": "#9FE066",
+    "darkAccentColor": "#63914E"
+  },
+  {
+    "id": "geography_earth_globe",
+    "assetPath": "assets/course_icons/geography_earth_globe.svg",
+    "filename": "002-earth globe.svg",
+    "sourcePack": "4688682-education",
+    "categories": [
+      "geography"
+    ],
+    "keywords": [
+      "geography",
+      "earth",
+      "globe",
+      "world",
+      "4688682 education"
+    ],
+    "accentColor": "#8E6F66",
+    "darkAccentColor": "#59504E"
+  },
+  {
+    "id": "geography_globe",
+    "assetPath": "assets/course_icons/geography_globe.svg",
+    "filename": "035-globe.svg",
+    "sourcePack": "4762149-learning",
+    "categories": [
+      "geography"
+    ],
+    "keywords": [
+      "geography",
+      "globe",
+      "earth",
+      "world",
+      "map",
+      "4762149 learning"
+    ],
+    "accentColor": "#5A729E",
+    "darkAccentColor": "#3B526E"
+  },
+  {
+    "id": "geography_map_location",
+    "assetPath": "assets/course_icons/geography_map_location.svg",
+    "filename": "041-map location.svg",
+    "sourcePack": "4671617-education",
+    "categories": [
+      "geography"
+    ],
+    "keywords": [
+      "map",
+      "location",
+      "geography",
+      "place",
+      "4671617 education"
+    ],
+    "accentColor": "#F25A5A",
+    "darkAccentColor": "#934447"
+  },
+  {
+    "id": "geography_mountain",
+    "assetPath": "assets/course_icons/geography_mountain.svg",
+    "filename": "029-mountain.svg",
+    "sourcePack": "1927017-landscape",
+    "categories": [
+      "geography"
+    ],
+    "keywords": [
+      "mountain",
+      "landscape",
+      "geography",
+      "terrain",
+      "1927017 landscape"
+    ],
+    "accentColor": "#A59889",
+    "darkAccentColor": "#676862"
+  },
+  {
+    "id": "geometry_angle",
+    "assetPath": "assets/course_icons/geometry_angle.svg",
+    "filename": "020-angle.svg",
+    "sourcePack": "6214902-geometry",
+    "categories": [
+      "math"
+    ],
+    "keywords": [
+      "geometry",
+      "angle",
+      "degrees",
+      "math",
+      "6214902 geometry"
+    ],
+    "accentColor": "#DAE1E6",
+    "darkAccentColor": "#869298"
+  },
+  {
+    "id": "geometry_compass",
+    "assetPath": "assets/course_icons/geometry_compass.svg",
+    "filename": "016-compass.svg",
+    "sourcePack": "6214902-geometry",
+    "categories": [
+      "math"
+    ],
+    "keywords": [
+      "geometry",
+      "compass",
+      "construction",
+      "math",
+      "6214902 geometry"
+    ],
+    "accentColor": "#2D303D",
+    "darkAccentColor": "#212B36"
+  },
+  {
+    "id": "hardware_repairs",
+    "assetPath": "assets/course_icons/hardware_repairs.svg",
+    "filename": "025-smartphone.svg",
+    "sourcePack": "4744183-intelligence",
+    "categories": [
+      "trade",
+      "ict"
+    ],
+    "keywords": [
+      "computer hardware",
+      "gsm repairs",
+      "phone",
+      "smartphone",
+      "repair",
+      "hardware",
+      "trade",
+      "ict",
+      "4744183 intelligence"
+    ],
+    "accentColor": "#6666FF",
+    "darkAccentColor": "#424BA6"
+  },
+  {
+    "id": "health_first_aid",
+    "assetPath": "assets/course_icons/health_first_aid.svg",
+    "filename": "006-first aid.svg",
+    "sourcePack": "2052776-fire-fighter",
+    "categories": [
+      "health"
+    ],
+    "keywords": [
+      "health",
+      "first aid",
+      "health education",
+      "safety",
+      "2052776 fire fighter",
+      "first",
+      "aid"
+    ],
+    "accentColor": "#FC4747",
+    "darkAccentColor": "#99393C"
+  },
+  {
+    "id": "history_library",
+    "assetPath": "assets/course_icons/history_library.svg",
+    "filename": "001-library.svg",
+    "sourcePack": "4762149-learning",
+    "categories": [
+      "history",
+      "social"
+    ],
+    "keywords": [
+      "nigerian history",
+      "history",
+      "heritage",
+      "library",
+      "past",
+      "social",
+      "4762149 learning"
+    ],
+    "accentColor": "#7D4B56",
+    "darkAccentColor": "#503B44"
+  },
+  {
+    "id": "home_economics_cooking",
+    "assetPath": "assets/course_icons/home_economics_cooking.svg",
+    "filename": "031-cook.svg",
+    "sourcePack": "836392-cooking",
+    "categories": [
+      "home_economics"
+    ],
+    "keywords": [
+      "home economics",
+      "cooking",
+      "food",
+      "nutrition",
+      "home_economics",
+      "836392 cooking",
+      "cook"
+    ],
+    "accentColor": "#D9D9D9",
+    "darkAccentColor": "#858D90"
+  },
+  {
+    "id": "home_economics_rolling_pin",
+    "assetPath": "assets/course_icons/home_economics_rolling_pin.svg",
+    "filename": "rolling-pin.svg",
+    "sourcePack": "135541-gastronomy-set",
+    "categories": [
+      "home_economics"
+    ],
+    "keywords": [
+      "cooking",
+      "rolling pin",
+      "food",
+      "home economics",
+      "home_economics",
+      "135541 gastronomy set",
+      "rolling",
+      "pin"
+    ],
+    "accentColor": "#FBD490",
+    "darkAccentColor": "#998A66"
+  },
+  {
+    "id": "home_economics_salad",
+    "assetPath": "assets/course_icons/home_economics_salad.svg",
+    "filename": "020-salad.svg",
+    "sourcePack": "836392-cooking",
+    "categories": [
+      "home_economics"
+    ],
+    "keywords": [
+      "salad",
+      "food",
+      "nutrition",
+      "home economics",
+      "home_economics",
+      "836392 cooking"
+    ],
+    "accentColor": "#17CEB4",
+    "darkAccentColor": "#14877B"
+  },
+  {
+    "id": "home_management",
+    "assetPath": "assets/course_icons/home_management.svg",
+    "filename": "008-eco home.svg",
+    "sourcePack": "1791117-industry",
+    "categories": [
+      "home_economics"
+    ],
+    "keywords": [
+      "home management",
+      "home economics",
+      "home",
+      "household",
+      "home_economics",
+      "1791117 industry",
+      "eco"
+    ],
+    "accentColor": "#4DE890",
+    "darkAccentColor": "#349666"
+  },
+  {
+    "id": "horticulture_greenhouse",
+    "assetPath": "assets/course_icons/horticulture_greenhouse.svg",
+    "filename": "007-green house.svg",
+    "sourcePack": "2084825-farming-and-gardening",
+    "categories": [
+      "trade",
+      "agriculture"
+    ],
+    "keywords": [
+      "horticulture",
+      "crop production",
+      "green house",
+      "greenhouse",
+      "crop",
+      "plants",
+      "trade",
+      "agriculture",
+      "2084825 farming and gardening",
+      "green",
+      "house"
+    ],
+    "accentColor": "#B5FBFF",
+    "darkAccentColor": "#70A1A6"
+  },
+  {
+    "id": "ict_binary",
+    "assetPath": "assets/course_icons/ict_binary.svg",
+    "filename": "003-binary code.svg",
+    "sourcePack": "4744183-intelligence",
+    "categories": [
+      "ict"
+    ],
+    "keywords": [
+      "binary",
+      "code",
+      "computer",
+      "ict",
+      "4744183 intelligence"
+    ],
+    "accentColor": "#CFDBFD",
+    "darkAccentColor": "#7F8EA5"
+  },
+  {
+    "id": "ict_computing",
+    "assetPath": "assets/course_icons/ict_computing.svg",
+    "filename": "020-computing.svg",
+    "sourcePack": "2958878-intelligence",
+    "categories": [
+      "ict"
+    ],
+    "keywords": [
+      "computing",
+      "computer",
+      "ict",
+      "technology",
+      "2958878 intelligence"
+    ],
+    "accentColor": "#474F54",
+    "darkAccentColor": "#303D43"
+  },
+  {
+    "id": "ict_cpu",
+    "assetPath": "assets/course_icons/ict_cpu.svg",
+    "filename": "038-cpu.svg",
+    "sourcePack": "4744183-intelligence",
+    "categories": [
+      "ict"
+    ],
+    "keywords": [
+      "cpu",
+      "chip",
+      "computer",
+      "technology",
+      "ict",
+      "4744183 intelligence"
+    ],
+    "accentColor": "#FFE370",
+    "darkAccentColor": "#9B9353"
+  },
+  {
+    "id": "ict_monitor",
+    "assetPath": "assets/course_icons/ict_monitor.svg",
+    "filename": "030-monitor.svg",
+    "sourcePack": "4570300-translation",
+    "categories": [
+      "ict"
+    ],
+    "keywords": [
+      "monitor",
+      "computer",
+      "ict",
+      "screen",
+      "4570300 translation"
+    ],
+    "accentColor": "#404A80",
+    "darkAccentColor": "#2C3A5D"
+  },
+  {
+    "id": "ict_programming",
+    "assetPath": "assets/course_icons/ict_programming.svg",
+    "filename": "031-programming.svg",
+    "sourcePack": "4762149-learning",
+    "categories": [
+      "ict"
+    ],
+    "keywords": [
+      "programming",
+      "coding",
+      "computer",
+      "ict",
+      "4762149 learning"
+    ],
+    "accentColor": "#FFBE00",
+    "darkAccentColor": "#9B7E12"
+  },
+  {
+    "id": "livestock_barn",
+    "assetPath": "assets/course_icons/livestock_barn.svg",
+    "filename": "006-barn.svg",
+    "sourcePack": "2084825-farming-and-gardening",
+    "categories": [
+      "trade",
+      "agriculture"
+    ],
+    "keywords": [
+      "livestock",
+      "livestock farming",
+      "barn",
+      "animal farming",
+      "trade",
+      "agriculture",
+      "2084825 farming and gardening"
+    ],
+    "accentColor": "#EDE9E1",
+    "darkAccentColor": "#919795"
+  },
+  {
+    "id": "marketing_megaphone",
+    "assetPath": "assets/course_icons/marketing_megaphone.svg",
+    "filename": "020-megaphone.svg",
+    "sourcePack": "3258444-ecommerce",
+    "categories": [
+      "business"
+    ],
+    "keywords": [
+      "marketing",
+      "advertising",
+      "megaphone",
+      "business",
+      "3258444 ecommerce"
+    ],
+    "accentColor": "#FFAD39",
+    "darkAccentColor": "#9B7433"
+  },
+  {
+    "id": "math_abacus",
+    "assetPath": "assets/course_icons/math_abacus.svg",
+    "filename": "020-abacus.svg",
+    "sourcePack": "4762149-learning",
+    "categories": [
+      "math"
+    ],
+    "keywords": [
+      "abacus",
+      "counting",
+      "numbers",
+      "primary math",
+      "math",
+      "4762149 learning"
+    ],
+    "accentColor": "#FFD92C",
+    "darkAccentColor": "#9B8D2C"
+  },
+  {
+    "id": "math_algebra",
+    "assetPath": "assets/course_icons/math_algebra.svg",
+    "filename": "043-algebra.svg",
+    "sourcePack": "4525740-maths",
+    "categories": [
+      "math"
+    ],
+    "keywords": [
+      "mathematics",
+      "algebra",
+      "equation",
+      "math",
+      "4525740 maths"
+    ],
+    "accentColor": "#2F6B4F",
+    "darkAccentColor": "#224E40"
+  },
+  {
+    "id": "math_calculator",
+    "assetPath": "assets/course_icons/math_calculator.svg",
+    "filename": "001-calculator.svg",
+    "sourcePack": "4525740-maths",
+    "categories": [
+      "math"
+    ],
+    "keywords": [
+      "mathematics",
+      "math",
+      "calculator",
+      "arithmetic",
+      "numbers",
+      "4525740 maths"
+    ],
+    "accentColor": "#2F6B4F",
+    "darkAccentColor": "#224E40"
+  },
+  {
+    "id": "math_fraction",
+    "assetPath": "assets/course_icons/math_fraction.svg",
+    "filename": "035-fraction.svg",
+    "sourcePack": "4525740-maths",
+    "categories": [
+      "math"
+    ],
+    "keywords": [
+      "mathematics",
+      "fraction",
+      "fractions",
+      "ratio",
+      "numbers",
+      "math",
+      "4525740 maths"
+    ],
+    "accentColor": "#2F6B4F",
+    "darkAccentColor": "#224E40"
+  },
+  {
+    "id": "math_geometry",
+    "assetPath": "assets/course_icons/math_geometry.svg",
+    "filename": "014-geometry.svg",
+    "sourcePack": "4762149-learning",
+    "categories": [
+      "math"
+    ],
+    "keywords": [
+      "geometry",
+      "shape",
+      "angle",
+      "mathematics",
+      "math",
+      "4762149 learning"
+    ],
+    "accentColor": "#01C1F0",
+    "darkAccentColor": "#087F9E"
+  },
+  {
+    "id": "music_subject",
+    "assetPath": "assets/course_icons/music_subject.svg",
+    "filename": "009-music.svg",
+    "sourcePack": "2958878-intelligence",
+    "categories": [
+      "arts"
+    ],
+    "keywords": [
+      "music",
+      "music subject",
+      "song",
+      "arts",
+      "2958878 intelligence"
+    ],
+    "accentColor": "#FFB3B3",
+    "darkAccentColor": "#9B777A"
+  },
+  {
+    "id": "nigerian_language",
+    "assetPath": "assets/course_icons/nigerian_language.svg",
+    "filename": "015-language.svg",
+    "sourcePack": "2958878-intelligence",
+    "categories": [
+      "language"
+    ],
+    "keywords": [
+      "nigerian language",
+      "nigerian languages",
+      "hausa",
+      "igbo",
+      "yoruba",
+      "language",
+      "2958878 intelligence"
+    ],
+    "accentColor": "#FFB3B3",
+    "darkAccentColor": "#9B777A"
+  },
+  {
+    "id": "physical_health",
+    "assetPath": "assets/course_icons/physical_health.svg",
+    "filename": "026-weightlifting.svg",
+    "sourcePack": "2279423-sport",
+    "categories": [
+      "health",
+      "physical"
+    ],
+    "keywords": [
+      "physical health education",
+      "physical education",
+      "health education",
+      "sport",
+      "fitness",
+      "weightlifting",
+      "health",
+      "physical",
+      "2279423 sport"
+    ],
+    "accentColor": "#CDD2E1",
+    "darkAccentColor": "#7E8995"
+  },
+  {
+    "id": "primary_basic_science_tech",
+    "assetPath": "assets/course_icons/primary_basic_science_tech.svg",
+    "filename": "029-education app.svg",
+    "sourcePack": "4671617-education",
+    "categories": [
+      "science",
+      "ict"
+    ],
+    "keywords": [
+      "basic science and technology",
+      "basic digital literacy",
+      "digital literacy",
+      "technology",
+      "education app",
+      "science",
+      "ict",
+      "4671617 education",
+      "education",
+      "app"
+    ],
+    "accentColor": "#1D2943",
+    "darkAccentColor": "#182739"
+  },
+  {
+    "id": "religion_open_book",
+    "assetPath": "assets/course_icons/religion_open_book.svg",
+    "filename": "016-open book.svg",
+    "sourcePack": "4671617-education",
+    "categories": [
+      "religion",
+      "english"
+    ],
+    "keywords": [
+      "religion",
+      "religious and national values",
+      "christian religious studies",
+      "crs",
+      "islamic studies",
+      "is",
+      "open book",
+      "english",
+      "4671617 education",
+      "open",
+      "book"
+    ],
+    "accentColor": "#DBA660",
+    "darkAccentColor": "#86704A"
+  },
+  {
+    "id": "science_atom",
+    "assetPath": "assets/course_icons/science_atom.svg",
+    "filename": "003-atom.svg",
+    "sourcePack": "4671617-education",
+    "categories": [
+      "science"
+    ],
+    "keywords": [
+      "science",
+      "atom",
+      "physics",
+      "chemistry",
+      "4671617 education"
+    ],
+    "accentColor": "#5EC363",
+    "darkAccentColor": "#3E814C"
+  },
+  {
+    "id": "science_chemistry",
+    "assetPath": "assets/course_icons/science_chemistry.svg",
+    "filename": "016-chemistry.svg",
+    "sourcePack": "4762149-learning",
+    "categories": [
+      "science",
+      "chemistry"
+    ],
+    "keywords": [
+      "chemistry",
+      "science",
+      "experiment",
+      "flask",
+      "4762149 learning"
+    ],
+    "accentColor": "#FC6284",
+    "darkAccentColor": "#99485F"
+  },
+  {
+    "id": "science_flasks",
+    "assetPath": "assets/course_icons/science_flasks.svg",
+    "filename": "012-flasks.svg",
+    "sourcePack": "4688682-education",
+    "categories": [
+      "science"
+    ],
+    "keywords": [
+      "science",
+      "flask",
+      "chemistry",
+      "experiment",
+      "4688682 education",
+      "flasks"
+    ],
+    "accentColor": "#825F55",
+    "darkAccentColor": "#524744"
+  },
+  {
+    "id": "science_microscope",
+    "assetPath": "assets/course_icons/science_microscope.svg",
+    "filename": "049-microscope.svg",
+    "sourcePack": "4762149-learning",
+    "categories": [
+      "science",
+      "biology"
+    ],
+    "keywords": [
+      "biology",
+      "science",
+      "microscope",
+      "lab",
+      "4762149 learning"
+    ],
+    "accentColor": "#3F558F",
+    "darkAccentColor": "#2C4165"
+  },
+  {
+    "id": "science_physics",
+    "assetPath": "assets/course_icons/science_physics.svg",
+    "filename": "017-physics.svg",
+    "sourcePack": "4762149-learning",
+    "categories": [
+      "science",
+      "physics"
+    ],
+    "keywords": [
+      "physics",
+      "science",
+      "motion",
+      "energy",
+      "4762149 learning"
+    ],
+    "accentColor": "#D5E7FD",
+    "darkAccentColor": "#8395A5"
+  },
+  {
+    "id": "social_globalization",
+    "assetPath": "assets/course_icons/social_globalization.svg",
+    "filename": "032-globalization.svg",
+    "sourcePack": "4671617-education",
+    "categories": [
+      "social"
+    ],
+    "keywords": [
+      "social studies",
+      "globalization",
+      "world",
+      "civic",
+      "social",
+      "4671617 education"
+    ],
+    "accentColor": "#03BF68",
+    "darkAccentColor": "#097E4F"
+  },
+  {
+    "id": "solar_panel",
+    "assetPath": "assets/course_icons/solar_panel.svg",
+    "filename": "007-solar panel.svg",
+    "sourcePack": "1791117-industry",
+    "categories": [
+      "trade",
+      "technology"
+    ],
+    "keywords": [
+      "solar",
+      "solar photovoltaic",
+      "solar photovoltaic installation",
+      "maintenance",
+      "renewable energy",
+      "trade",
+      "technology",
+      "1791117 industry",
+      "panel"
+    ],
+    "accentColor": "#7989AF",
+    "darkAccentColor": "#4D5F78"
+  },
+  {
+    "id": "space_earth",
+    "assetPath": "assets/course_icons/space_earth.svg",
+    "filename": "001-earth.svg",
+    "sourcePack": "4644086-space",
+    "categories": [
+      "geography",
+      "space"
+    ],
+    "keywords": [
+      "earth",
+      "space",
+      "planet",
+      "geography",
+      "4644086 space"
+    ],
+    "accentColor": "#989EEC",
+    "darkAccentColor": "#5F6B9B"
+  },
+  {
+    "id": "technical_drawing",
+    "assetPath": "assets/course_icons/technical_drawing.svg",
+    "filename": "007-blueprint.svg",
+    "sourcePack": "1845925-carpenter-elements-and-tools",
+    "categories": [
+      "technical",
+      "math"
+    ],
+    "keywords": [
+      "technical drawing",
+      "blueprint",
+      "drawing",
+      "drafting",
+      "technical",
+      "math",
+      "1845925 carpenter elements and tools"
+    ],
+    "accentColor": "#BC6829",
+    "darkAccentColor": "#744C2A"
+  },
+  {
+    "id": "trade_vocational",
+    "assetPath": "assets/course_icons/trade_vocational.svg",
+    "filename": "005-tool box.svg",
+    "sourcePack": "1845925-carpenter-elements-and-tools",
+    "categories": [
+      "trade"
+    ],
+    "keywords": [
+      "trade",
+      "vocational",
+      "entrepreneurship",
+      "tool box",
+      "skills",
+      "1845925 carpenter elements and tools",
+      "tool",
+      "box"
+    ],
+    "accentColor": "#9196AA",
+    "darkAccentColor": "#5B6675"
+  },
+  {
+    "id": "visual_arts",
+    "assetPath": "assets/course_icons/visual_arts.svg",
+    "filename": "013-color palette.svg",
+    "sourcePack": "2202164-artist-studio",
+    "categories": [
+      "arts"
+    ],
+    "keywords": [
+      "visual arts",
+      "creative arts",
+      "cultural creative arts",
+      "cca",
+      "color palette",
+      "art",
+      "arts",
+      "2202164 artist studio",
+      "color",
+      "palette"
+    ],
+    "accentColor": "#D3D9F2",
+    "darkAccentColor": "#818D9F"
+  },
+  {
+    "id": "weather_cloud",
+    "assetPath": "assets/course_icons/weather_cloud.svg",
+    "filename": "001-cloud.svg",
+    "sourcePack": "3512696-weather",
+    "categories": [
+      "geography",
+      "weather"
+    ],
+    "keywords": [
+      "weather",
+      "cloud",
+      "climate",
+      "geography",
+      "3512696 weather"
+    ],
+    "accentColor": "#4D8AAB",
+    "darkAccentColor": "#345F76"
+  },
+  {
+    "id": "weather_rainy",
+    "assetPath": "assets/course_icons/weather_rainy.svg",
+    "filename": "006-rainy.svg",
+    "sourcePack": "3512696-weather",
+    "categories": [
+      "geography",
+      "weather"
+    ],
+    "keywords": [
+      "weather",
+      "rain",
+      "climate",
+      "geography",
+      "3512696 weather",
+      "rainy"
+    ],
+    "accentColor": "#9BC5FF",
+    "darkAccentColor": "#6182A6"
+  }
+]

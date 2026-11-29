@@ -1,0 +1,49 @@
+name: Flutter quality
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: flutter-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: macos-14
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter test integration_test/teacher_authoring_test.dart -d macos
+      - run: flutter test integration_test/product_spine_test.dart -d macos
+      - name: Compile opt-in live authoring gate
+        run: >-
+          flutter test
+          integration_test/live_openrouter_teacher_authoring_persistence_test.dart
+          -d macos
+      - run: flutter build web --release
+      - run: flutter build apk --debug
+      - run: flutter build ios --release --no-codesign
+      - run: flutter build macos --release
+      - run: ./tool/verify_macos_release.sh --allow-adhoc
+      - name: Package ad-hoc macOS test build
+        run: >-
+          ditto -c -k --sequesterRsrc --keepParent
+          build/macos/Build/Products/Release/Kaiwe.app
+          build/macos/Kaiwe-macos-adhoc.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kaiwe-macos-adhoc
+          path: app/build/macos/Kaiwe-macos-adhoc.zip
+          if-no-files-found: error

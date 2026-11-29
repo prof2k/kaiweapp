@@ -1,0 +1,262 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kaiwe/ai/services/course_generation_service.dart';
+import 'package:kaiwe/app/kaiwe_services.dart';
+import 'package:kaiwe/data/repositories/draft_editor_progress_store.dart';
+import 'package:kaiwe/data/repositories/learn_package_store.dart';
+import 'package:kaiwe/domain/models/learn_package.dart';
+import 'package:kaiwe/domain/sample/sample_fractions_package.dart';
+import 'package:kaiwe/studio/models/studio_course.dart';
+import 'package:kaiwe/studio/screens/draft_editor_screen.dart';
+
+void main() {
+  testWidgets('insert control opens the block picker and adds a quiz', (
+    tester,
+  ) async {
+    await _pumpModuleEditor(tester);
+
+    const paragraph =
+        'When we share food, paper, or shapes into equal pieces, each piece can be described with a fraction.';
+    await _bringIntoView(tester, find.text(paragraph));
+    final insert = find.byKey(const ValueKey('native-insert-block-2'));
+    await _bringIntoView(tester, insert);
+    await tester.tap(insert);
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('native-block-command-menu')),
+      findsOneWidget,
+    );
+    expect(find.text('Text'), findsOneWidget);
+    expect(find.text('Quiz question'), findsOneWidget);
+
+    await tester.tap(find.text('Quiz question'));
+    await _pumpUntil(
+      tester,
+      () => find
+          .text('What should learners understand next?')
+          .evaluate()
+          .isNotEmpty,
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('Add answer'), findsOneWidget);
+    expect(_answerFields(), findsNWidgets(3));
+    await _bringIntoView(tester, find.text('Add answer'));
+    await tester.tap(find.text('Add answer'));
+    await tester.pump();
+    expect(_answerFields(), findsNWidgets(4));
+    await _bringIntoView(tester, find.byTooltip('Remove answer').first);
+    await tester.tap(find.byTooltip('Remove answer').first);
+    await tester.pump();
+    expect(_answerFields(), findsNWidgets(3));
+  });
+
+  testWidgets('slash command opens the same picker and changes block type', (
+    tester,
+  ) async {
+    await _pumpModuleEditor(tester);
+    const paragraph =
+        'When we share food, paper, or shapes into equal pieces, each piece can be described with a fraction.';
+    final paragraphText = find.text(paragraph);
+    await _bringIntoView(tester, paragraphText);
+    await tester.tap(paragraphText);
+    await tester.pump(const Duration(milliseconds: 200));
+    final editor = find.byWidgetPredicate(
+      (widget) => widget is TextField && widget.controller?.text == paragraph,
+    );
+
+    await tester.enterText(editor, '/qui');
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('native-block-command-menu')),
+      findsOneWidget,
+    );
+    expect(find.text('Quiz question'), findsOneWidget);
+    await tester.tap(find.text('Quiz question'));
+    await _pumpUntil(
+      tester,
+      () => find
+          .text('What should learners understand next?')
+          .evaluate()
+          .isNotEmpty,
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Add answer'), findsOneWidget);
+  });
+
+  testWidgets('normal-speed typing coalesces into one autosave', (
+    tester,
+  ) async {
+    final package = buildSampleFractionsPackage();
+    final store = _DelayedLearnPackageStore([package]);
+    await _pumpModuleEditor(tester, package: package, packageStore: store);
+
+    const original =
+        'When we share food, paper, or shapes into equal pieces, each piece can be described with a fraction.';
+    const additions = [
+      ' Rapid',
+      ' Rapid typing',
+      ' Rapid typing must',
+      ' Rapid typing must remain',
+      ' Rapid typing must remain fully',
+      ' Rapid typing must remain fully responsive.',
+    ];
+    final finalDraft = '$original${additions.last}';
+    final paragraph = find.byWidgetPredicate(
+      (widget) => widget is TextField && widget.controller?.text == original,
+    );
+    await _bringIntoView(tester, find.text(original));
+    await tester.tap(find.text(original));
+    await tester.pump();
+    final controller = tester.widget<TextField>(paragraph).controller!;
+
+    for (final addition in additions) {
+      final liveParagraph = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && identical(widget.controller, controller),
+      );
+      await tester.enterText(liveParagraph, '$original$addition');
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && widget.controller?.text == finalDraft,
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    expect(store.saveCalls, 0);
+
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(store.saveCalls, 1);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && widget.controller?.text == finalDraft,
+      ),
+      findsOneWidget,
+    );
+    expect(
+      store.packages.single.course.lessons.first.blocks.last.text,
+      finalDraft,
+    );
+  });
+
+  testWidgets('restored modules remain reviewable with stale progress', (
+    tester,
+  ) async {
+    await _pumpModuleEditor(tester, completedModuleCount: 0);
+
+    const secondLessonText =
+        'Have you ever shared a banana, an orange, or a biscuit with someone? When you cut something into two or more equal pieces, each piece is called a fraction.';
+    final secondLessonTitle = find.text('What is a fraction?');
+    await _bringIntoView(tester, secondLessonTitle);
+    expect(find.text(secondLessonText), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('module-review:1')));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text(secondLessonText), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+Finder _answerFields() {
+  return find.byWidgetPredicate(
+    (widget) =>
+        widget is TextField && widget.decoration?.hintText == 'Answer option',
+  );
+}
+
+Future<void> _pumpModuleEditor(
+  WidgetTester tester, {
+  LearnPackage? package,
+  LearnPackageStore? packageStore,
+  int? completedModuleCount,
+}) async {
+  await tester.binding.setSurfaceSize(const Size(1400, 1000));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  final activePackage = package ?? buildSampleFractionsPackage();
+  final lessonPlan = CourseLessonPlan.fromCourseDraft(activePackage.course);
+  final progressStore = MemoryDraftEditorProgressStore({
+    activePackage.manifest.packageId: DraftEditorProgress(
+      packageId: activePackage.manifest.packageId,
+      currentStep: 4,
+      maxUnlockedStep: 6,
+      completedSteps: const {1, 2, 3},
+      completedModuleCount:
+          completedModuleCount ?? activePackage.course.lessons.length,
+      lessonPlanJson: lessonPlan.json,
+      lessonPlanStatus: DraftLessonPlanStatus.ready,
+    ),
+  });
+  await tester.pumpWidget(
+    MaterialApp(
+      home: KaiweScope(
+        services: KaiweServices(
+          draftEditorProgressStore: progressStore,
+          learnPackageStore: packageStore,
+        ),
+        child: DraftEditorScreen(
+          course: StudioCourse.fromLearnPackage(activePackage),
+          package: activePackage,
+        ),
+      ),
+    ),
+  );
+  for (var i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+Future<void> _pumpUntil(WidgetTester tester, bool Function() condition) async {
+  for (var i = 0; i < 20; i++) {
+    if (condition()) return;
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  expect(condition(), isTrue);
+}
+
+Future<void> _bringIntoView(WidgetTester tester, Finder target) async {
+  for (var i = 0; i < 8; i++) {
+    final rect = tester.getRect(target);
+    if (rect.top >= 260 && rect.bottom <= 940) return;
+    await tester.drag(
+      find.byType(CustomScrollView),
+      Offset(0, rect.top > 940 ? -400 : 400),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  final rect = tester.getRect(target);
+  expect(rect.top, greaterThanOrEqualTo(260));
+  expect(rect.bottom, lessThanOrEqualTo(940));
+}
+
+class _DelayedLearnPackageStore implements LearnPackageStore {
+  _DelayedLearnPackageStore(List<LearnPackage> packages)
+    : packages = List.of(packages);
+
+  List<LearnPackage> packages;
+  int saveCalls = 0;
+
+  @override
+  List<LearnPackage> loadPackages() => List.of(packages);
+
+  @override
+  Set<String> loadHiddenSamplePackageIds() => const {};
+
+  @override
+  Future<void> saveHiddenSamplePackageIds(Set<String> packageIds) async {}
+
+  @override
+  Future<void> savePackages(List<LearnPackage> nextPackages) async {
+    saveCalls++;
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    packages = List.of(nextPackages);
+  }
+}
