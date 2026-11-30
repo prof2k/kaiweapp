@@ -24,6 +24,41 @@ import '../../shared/widgets/kaiwe_header.dart';
 import '../../studio/models/studio_course.dart';
 import '../view_models/playground_view_model.dart';
 
+const _phoneWidth = 600.0;
+
+bool _isPhone(BuildContext context) =>
+    MediaQuery.sizeOf(context).width < _phoneWidth;
+
+bool _usesCompactPlayground(BuildContext context) =>
+    MediaQuery.of(context).size.width < CompactPlaygroundHeroLayout.breakpoint;
+
+CompactPlaygroundHeroLayout _compactHeroLayout(
+  BuildContext context,
+  double width,
+  StudioCourse course,
+) => CompactPlaygroundHeroLayout(
+  width: width,
+  textScaler: MediaQuery.textScalerOf(context),
+  title: course.title,
+  direction: Directionality.of(context),
+);
+
+class _PlaygroundViewport extends StatelessWidget {
+  const _PlaygroundViewport({required this.builder});
+
+  final WidgetBuilder builder;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(size: constraints.biggest),
+        child: Builder(builder: builder),
+      ),
+    );
+  }
+}
+
 class PlaygroundScreen extends StatefulWidget {
   const PlaygroundScreen({super.key});
 
@@ -35,122 +70,145 @@ class _PlaygroundScreenState extends State<PlaygroundScreen> {
   bool _importing = false;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      _PlaygroundViewport(builder: _buildPage);
+
+  Widget _buildPage(BuildContext context) {
     final repository = KaiweScope.of(context).repository;
+    final compact = _usesCompactPlayground(context);
     return Scaffold(
-      body: Stack(
-        children: [
-          Column(
-            children: [
-              const KaiweGridBackground(color: KaiweColors.yellow, height: 374),
-              Expanded(child: Container(color: KaiweColors.paper)),
-            ],
-          ),
-          const Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            child: KaiweHeader(mode: KaiweMode.playground),
-          ),
-          Positioned.fill(
-            top: 160,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(50, 0, 50, 96),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final dashboardWidth = (constraints.maxWidth * 0.9).clamp(
-                    0.0,
-                    1500.0,
-                  );
-
-                  return Center(
-                    child: SizedBox(
-                      width: dashboardWidth,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'My Lessons',
-                            style: TextStyle(fontSize: 36, height: 1),
-                          ),
-                          const SizedBox(height: 56),
-                          AnimatedBuilder(
-                            animation: repository,
-                            builder: (context, _) {
-                              final packages = repository.packages;
-                              if (packages.isEmpty) {
-                                return const _EmptyPlaygroundState();
-                              }
-                              return LayoutBuilder(
-                                builder: (context, constraints) {
-                                  const gap = 31.0;
-                                  const maxCardSize = 320.0;
-                                  const minCardSize = 230.0;
-                                  final columns =
-                                      ((constraints.maxWidth + gap) /
-                                              (minCardSize + gap))
-                                          .floor()
-                                          .clamp(1, 6);
-                                  final cardSize =
-                                      ((constraints.maxWidth -
-                                                  gap * (columns - 1)) /
-                                              columns)
-                                          .clamp(minCardSize, maxCardSize);
-
-                                  return Wrap(
-                                    spacing: gap,
-                                    runSpacing: gap,
-                                    children: [
-                                      for (final package in packages)
-                                        SizedBox(
-                                          width: cardSize,
-                                          height: cardSize,
-                                          child: CourseCard(
-                                            course: _studentCourse(package),
-                                            onTap: () => _openCourse(package),
-                                          ),
-                                        ),
-                                    ],
-                                  );
-                                },
-                              );
-                            },
-                          ),
-                        ],
+      body: SafeArea(
+        top: compact,
+        left: compact,
+        right: compact,
+        bottom: compact,
+        child: Stack(
+          children: [
+            Column(
+              children: [
+                const KaiweGridBackground(
+                  color: KaiweColors.yellow,
+                  height: 374,
+                ),
+                Expanded(child: Container(color: KaiweColors.paper)),
+              ],
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: compact
+                  ? const SizedBox(
+                      height: CompactPlaygroundHeroLayout.chromeHeight,
+                      child: KaiweHeader(
+                        mode: KaiweMode.playground,
+                        compact: true,
                       ),
-                    ),
-                  );
-                },
+                    )
+                  : const KaiweHeader(mode: KaiweMode.playground),
+            ),
+            Positioned.fill(
+              top: compact ? 96 : 160,
+              child: SingleChildScrollView(
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 18 : 50,
+                ).copyWith(bottom: 96),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final dashboardWidth = (constraints.maxWidth * 0.9).clamp(
+                      0.0,
+                      1500.0,
+                    );
+
+                    return Center(
+                      child: SizedBox(
+                        width: dashboardWidth,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'My Lessons',
+                              style: TextStyle(fontSize: 36, height: 1),
+                            ),
+                            const SizedBox(height: 56),
+                            AnimatedBuilder(
+                              animation: repository,
+                              builder: (context, _) {
+                                final packages = repository.packages;
+                                if (packages.isEmpty) {
+                                  return const _EmptyPlaygroundState();
+                                }
+                                return LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    const gap = 31.0;
+                                    const maxCardSize = 320.0;
+                                    const minCardSize = 230.0;
+                                    final columns =
+                                        ((constraints.maxWidth + gap) /
+                                                (minCardSize + gap))
+                                            .floor()
+                                            .clamp(1, 6);
+                                    final cardSize =
+                                        ((constraints.maxWidth -
+                                                    gap * (columns - 1)) /
+                                                columns)
+                                            .clamp(minCardSize, maxCardSize);
+
+                                    return Wrap(
+                                      spacing: gap,
+                                      runSpacing: gap,
+                                      children: [
+                                        for (final package in packages)
+                                          SizedBox(
+                                            width: cardSize,
+                                            height: cardSize,
+                                            child: CourseCard(
+                                              course: _studentCourse(package),
+                                              onTap: () => _openCourse(package),
+                                            ),
+                                          ),
+                                      ],
+                                    );
+                                  },
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
-          ),
-          Positioned(
-            right: 102,
-            bottom: 98,
-            child: Semantics(
-              label: 'Import .learn',
-              button: true,
-              enabled: !_importing,
-              onTap: _importing ? null : _importLearnFile,
-              child: Tooltip(
-                message: 'Import .learn',
-                excludeFromSemantics: true,
-                child: Material(
-                  color: KaiweColors.yellowBright,
-                  borderRadius: BorderRadius.circular(999),
-                  elevation: 10,
-                  shadowColor: Colors.black.withValues(alpha: .25),
-                  child: InkWell(
-                    key: const ValueKey('playground:import-learn'),
-                    onTap: _importing ? null : _importLearnFile,
-                    excludeFromSemantics: true,
+            Positioned(
+              right: compact ? CompactPlaygroundHeroLayout.gutter : 102,
+              bottom: compact ? 18 : 98,
+              child: Semantics(
+                label: 'Import .learn',
+                button: true,
+                enabled: !_importing,
+                onTap: _importing ? null : _importLearnFile,
+                child: Tooltip(
+                  message: 'Import .learn',
+                  excludeFromSemantics: true,
+                  child: Material(
+                    color: KaiweColors.yellowBright,
                     borderRadius: BorderRadius.circular(999),
-                    child: ExcludeSemantics(
-                      child: SizedBox(
-                        height: 72,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 26),
-                          child: _ImportLearnContent(importing: _importing),
+                    elevation: 10,
+                    shadowColor: Colors.black.withValues(alpha: .25),
+                    child: InkWell(
+                      key: const ValueKey('playground:import-learn'),
+                      onTap: _importing ? null : _importLearnFile,
+                      excludeFromSemantics: true,
+                      borderRadius: BorderRadius.circular(999),
+                      child: ExcludeSemantics(
+                        child: SizedBox(
+                          height: 72,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 26),
+                            child: _ImportLearnContent(importing: _importing),
+                          ),
                         ),
                       ),
                     ),
@@ -158,8 +216,8 @@ class _PlaygroundScreenState extends State<PlaygroundScreen> {
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -358,7 +416,10 @@ class _StudentCourseScreenState extends State<StudentCourseScreen>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      _PlaygroundViewport(builder: _buildPage);
+
+  Widget _buildPage(BuildContext context) {
     final viewModel = _viewModel;
     if (viewModel == null) {
       return const Scaffold(body: SizedBox.shrink());
@@ -366,82 +427,101 @@ class _StudentCourseScreenState extends State<StudentCourseScreen>
     return AnimatedBuilder(
       animation: viewModel,
       builder: (context, _) {
+        final compact = _usesCompactPlayground(context);
         return Scaffold(
           backgroundColor: KaiweColors.paper,
-          body: LayoutBuilder(
-            builder: (context, viewport) {
-              final contentLeft = _heroTitleStartFor(viewport.maxWidth);
-              return Stack(
-                children: [
-                  NotificationListener<UserScrollNotification>(
-                    onNotification: _handleUserScroll,
-                    child: CustomScrollView(
-                      controller: _scrollController,
-                      slivers: [
-                        SliverPersistentHeader(
-                          pinned: true,
-                          delegate: CourseHeroHeaderDelegate(
-                            course: _studentCourse(viewModel.package),
-                            editMode: false,
-                            activeTab: activeTab,
-                            tabs: _tabs,
-                            showTopChrome: _showTopChrome,
-                            topChromeProgress: _topChromeController.value,
-                            topChromeLayoutProgress: _topChromeController.value,
-                            onBack: () => Navigator.of(context).pop(),
-                            onToggleMode: (_) {},
-                            onTabSelected: _selectTab,
-                            showModeControl: false,
-                            headerMode: KaiweMode.playground,
-                            masteredModules: [
-                              for (
-                                var index = 0;
-                                index < viewModel.package.course.lessons.length;
-                                index++
-                              )
-                                viewModel.isLessonComplete(index),
-                            ],
-                          ),
-                        ),
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              contentLeft,
-                              28,
-                              50,
-                              150,
+          body: SafeArea(
+            top: compact,
+            left: compact,
+            right: compact,
+            bottom: compact,
+            child: LayoutBuilder(
+              builder: (context, viewport) {
+                final course = _studentCourse(viewModel.package);
+                final compactLayout = compact
+                    ? _compactHeroLayout(context, viewport.maxWidth, course)
+                    : null;
+                final contentLeft = compact
+                    ? CompactPlaygroundHeroLayout.gutter
+                    : _heroTitleStartFor(viewport.maxWidth);
+                return Stack(
+                  children: [
+                    NotificationListener<UserScrollNotification>(
+                      onNotification: _handleUserScroll,
+                      child: CustomScrollView(
+                        controller: _scrollController,
+                        slivers: [
+                          SliverPersistentHeader(
+                            pinned: true,
+                            delegate: CourseHeroHeaderDelegate(
+                              course: course,
+                              compactLayout: compactLayout,
+                              editMode: false,
+                              activeTab: activeTab,
+                              tabs: _tabs,
+                              showTopChrome: _showTopChrome,
+                              topChromeProgress: _topChromeController.value,
+                              topChromeLayoutProgress:
+                                  _topChromeController.value,
+                              onBack: () => Navigator.of(context).pop(),
+                              onToggleMode: (_) {},
+                              onTabSelected: _selectTab,
+                              showModeControl: false,
+                              headerMode: KaiweMode.playground,
+                              masteredModules: [
+                                for (
+                                  var index = 0;
+                                  index <
+                                      viewModel.package.course.lessons.length;
+                                  index++
+                                )
+                                  viewModel.isLessonComplete(index),
+                              ],
                             ),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 930,
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    _ContinueCard(
-                                      anchorKey: _modulesKey,
-                                      viewModel: viewModel,
-                                      onOpenLesson: _openLesson,
-                                    ),
-                                    const SizedBox(height: 42),
-                                    _OverviewSection(
-                                      anchorKey: _overviewKey,
-                                      viewModel: viewModel,
-                                    ),
-                                  ],
+                          ),
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                contentLeft,
+                                28,
+                                compact
+                                    ? CompactPlaygroundHeroLayout.gutter
+                                    : 50,
+                                150,
+                              ),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 930,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      _ContinueCard(
+                                        anchorKey: _modulesKey,
+                                        viewModel: viewModel,
+                                        onOpenLesson: _openLesson,
+                                      ),
+                                      const SizedBox(height: 42),
+                                      _OverviewSection(
+                                        anchorKey: _overviewKey,
+                                        viewModel: viewModel,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              );
-            },
+                  ],
+                );
+              },
+            ),
           ),
         );
       },
@@ -476,8 +556,18 @@ class _StudentCourseScreenState extends State<StudentCourseScreen>
   }
 
   bool _isHeroCollapseComplete(double offset) {
+    final course = _studentCourse(widget.package);
+    final width = context.size!.width;
+    if (width < CompactPlaygroundHeroLayout.breakpoint) {
+      final contentWidth = width - MediaQuery.paddingOf(context).horizontal;
+      final layout = _compactHeroLayout(context, contentWidth, course);
+      return offset >=
+          layout.expandedHeight -
+              CompactPlaygroundHeroLayout.collapsedHeight -
+              CompactPlaygroundHeroLayout.chromeHeight;
+    }
     final expandedHeight = CourseHeroHeader.expandedHeightFor(
-      course: _studentCourse(widget.package),
+      course: course,
       editMode: false,
       headerMode: KaiweMode.playground,
     );
@@ -622,140 +712,165 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      _PlaygroundViewport(builder: _buildPage);
+
+  Widget _buildPage(BuildContext context) {
     return AnimatedBuilder(
       animation: widget.viewModel,
       builder: (context, _) {
         final viewModel = widget.viewModel;
+        final compact = _usesCompactPlayground(context);
         return Scaffold(
           backgroundColor: KaiweColors.paper,
-          body: LayoutBuilder(
-            builder: (context, viewport) {
-              const sideChatWidth = 376.0;
-              const sideChatGap = 54.0;
-              final contentLeft = _heroTitleStartFor(viewport.maxWidth);
-              final showSideChat = _showAi && viewport.maxWidth >= 1100;
-              final heroDelegate = CourseHeroHeaderDelegate(
-                course: _studentCourse(viewModel.package),
-                editMode: false,
-                activeTab: activeTab,
-                tabs: _tabs,
-                showTopChrome: _showTopChrome,
-                topChromeProgress: _topChromeController.value,
-                topChromeLayoutProgress: _topChromeController.value,
-                onBack: () => Navigator.of(context).pop(),
-                onToggleMode: (_) {},
-                onTabSelected: _selectTab,
-                showModeControl: false,
-                headerMode: KaiweMode.playground,
-                masteredModules: [
-                  for (
-                    var index = 0;
-                    index < viewModel.package.course.lessons.length;
-                    index++
-                  )
-                    viewModel.isLessonComplete(index),
-                ],
-              );
-              // The side chat starts where the hero header ends, so it grows
-              // as the header collapses and shrinks as it comes back.
-              final heroBottom = (heroDelegate.maxExtent - _scrollOffset)
-                  .clamp(heroDelegate.minExtent, heroDelegate.maxExtent)
-                  .toDouble();
-              return Stack(
-                children: [
-                  NotificationListener<UserScrollNotification>(
-                    onNotification: _handleUserScroll,
-                    child: CustomScrollView(
-                      controller: _scrollController,
-                      slivers: [
-                        SliverPersistentHeader(
-                          pinned: true,
-                          delegate: heroDelegate,
-                        ),
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              contentLeft,
-                              28,
-                              showSideChat ? sideChatWidth + sideChatGap : 50,
-                              150,
-                            ),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 930,
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    _LessonRunnerSection(
-                                      anchorKey: _learnKey,
-                                      viewModel: viewModel,
-                                      onLessonSelected: _selectLesson,
-                                      onAdvance: _completeAndAdvance,
-                                    ),
-                                  ],
+          bottomNavigationBar: compact
+              ? SafeArea(
+                  top: false,
+                  minimum: const EdgeInsets.fromLTRB(18, 6, 18, 8),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    heightFactor: 1,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                      ),
+                      onPressed: _openAiSheet,
+                      icon: const Icon(Icons.auto_awesome),
+                      label: const Text('Ask Kaiwe AI'),
+                    ),
+                  ),
+                )
+              : null,
+          body: SafeArea(
+            top: compact,
+            left: compact,
+            right: compact,
+            bottom: false,
+            child: LayoutBuilder(
+              builder: (context, viewport) {
+                const sideChatWidth = 376.0;
+                const sideChatGap = 54.0;
+                final course = _studentCourse(viewModel.package);
+                final compactLayout = compact
+                    ? _compactHeroLayout(context, viewport.maxWidth, course)
+                    : null;
+                final contentLeft = compact
+                    ? CompactPlaygroundHeroLayout.gutter
+                    : _heroTitleStartFor(viewport.maxWidth);
+                final showSideChat = _showAi && !compact;
+                final heroDelegate = CourseHeroHeaderDelegate(
+                  course: course,
+                  compactLayout: compactLayout,
+                  editMode: false,
+                  activeTab: activeTab,
+                  tabs: _tabs,
+                  showTopChrome: _showTopChrome,
+                  topChromeProgress: _topChromeController.value,
+                  topChromeLayoutProgress: _topChromeController.value,
+                  onBack: () => Navigator.of(context).pop(),
+                  onToggleMode: (_) {},
+                  onTabSelected: _selectTab,
+                  showModeControl: false,
+                  headerMode: KaiweMode.playground,
+                  masteredModules: [
+                    for (
+                      var index = 0;
+                      index < viewModel.package.course.lessons.length;
+                      index++
+                    )
+                      viewModel.isLessonComplete(index),
+                  ],
+                );
+                // The side chat starts where the hero header ends, so it grows
+                // as the header collapses and shrinks as it comes back.
+                final heroBottom = (heroDelegate.maxExtent - _scrollOffset)
+                    .clamp(heroDelegate.minExtent, heroDelegate.maxExtent)
+                    .toDouble();
+                return Stack(
+                  children: [
+                    NotificationListener<UserScrollNotification>(
+                      onNotification: _handleUserScroll,
+                      child: CustomScrollView(
+                        controller: _scrollController,
+                        slivers: [
+                          SliverPersistentHeader(
+                            pinned: true,
+                            delegate: heroDelegate,
+                          ),
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                contentLeft,
+                                28,
+                                showSideChat
+                                    ? sideChatWidth + sideChatGap
+                                    : compact
+                                    ? CompactPlaygroundHeroLayout.gutter
+                                    : 50,
+                                150,
+                              ),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 930,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      _LessonRunnerSection(
+                                        anchorKey: _learnKey,
+                                        viewModel: viewModel,
+                                        onLessonSelected: _selectLesson,
+                                        onAdvance: _completeAndAdvance,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (showSideChat)
-                    Positioned(
-                      top: heroBottom + 20,
-                      right: 24,
-                      bottom: 22,
-                      width: sideChatWidth,
-                      child: SafeArea(
-                        left: false,
-                        child: AskKaiweAiBar.panel(
-                          hintText: 'Ask for a hint...',
-                          emptyText:
-                              'Stuck or curious? Ask Kaiwe AI for a hint, a simpler explanation, or another example from this lesson.',
-                          onSubmitted: _askKaiweAi,
-                          onClose: () => setState(() => _showAi = false),
-                        ),
-                      ),
-                    )
-                  else if (_showAi)
-                    Positioned(
-                      left: 24,
-                      right: 24,
-                      bottom: 22,
-                      child: SafeArea(
-                        top: false,
-                        child: AskKaiweAiBar(
-                          hintText: 'Ask for a hint...',
-                          emptyText:
-                              'Stuck or curious? Ask Kaiwe AI for a hint, a simpler explanation, or another example from this lesson.',
-                          onSubmitted: _askKaiweAi,
-                        ),
+                        ],
                       ),
                     ),
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: RepaintBoundary(
-                        child: AnimatedBuilder(
-                          animation: _confettiController,
-                          builder: (context, _) {
-                            return CustomPaint(
-                              painter: _KaiweConfettiPainter(
-                                progress: _confettiController.value,
-                              ),
-                            );
-                          },
+                    if (showSideChat)
+                      Positioned(
+                        top: heroBottom + 20,
+                        right: 24,
+                        bottom: 22,
+                        width: sideChatWidth,
+                        child: SafeArea(
+                          left: false,
+                          child: AskKaiweAiBar.panel(
+                            hintText: 'Ask for a hint...',
+                            emptyText:
+                                'Stuck or curious? Ask Kaiwe AI for a hint, a simpler explanation, or another example from this lesson.',
+                            onSubmitted: _askKaiweAi,
+                            onClose: () => setState(() => _showAi = false),
+                          ),
+                        ),
+                      ),
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: RepaintBoundary(
+                          child: AnimatedBuilder(
+                            animation: _confettiController,
+                            builder: (context, _) {
+                              return CustomPaint(
+                                painter: _KaiweConfettiPainter(
+                                  progress: _confettiController.value,
+                                ),
+                              );
+                            },
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              );
-            },
+                  ],
+                );
+              },
+            ),
           ),
         );
       },
@@ -790,8 +905,18 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
   }
 
   bool _isHeroCollapseComplete(double offset) {
+    final course = _studentCourse(widget.viewModel.package);
+    final width = context.size!.width;
+    if (width < CompactPlaygroundHeroLayout.breakpoint) {
+      final contentWidth = width - MediaQuery.paddingOf(context).horizontal;
+      final layout = _compactHeroLayout(context, contentWidth, course);
+      return offset >=
+          layout.expandedHeight -
+              CompactPlaygroundHeroLayout.collapsedHeight -
+              CompactPlaygroundHeroLayout.chromeHeight;
+    }
     final expandedHeight = CourseHeroHeader.expandedHeightFor(
-      course: _studentCourse(widget.viewModel.package),
+      course: course,
       editMode: false,
       headerMode: KaiweMode.playground,
     );
@@ -829,13 +954,45 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
     );
   }
 
+  Future<void> _openAiSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => AnimatedPadding(
+        duration: const Duration(milliseconds: 180),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+        ),
+        child: FractionallySizedBox(
+          heightFactor: .92,
+          child: SafeArea(
+            top: false,
+            child: AskKaiweAiBar.panel(
+              hintText: 'Ask for a hint...',
+              emptyText:
+                  'Stuck or curious? Ask Kaiwe AI for a hint, a simpler explanation, or another example from this lesson.',
+              onSubmitted: _askKaiweAi,
+              onClose: () => Navigator.of(sheetContext).pop(),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _selectTab(String tabId) {
     setState(() {
       activeTab = tabId;
       if (tabId == 'support') _showAi = true;
     });
-    // The Kaiwe AI tab opens the side panel; only the lesson scrolls.
-    if (tabId == 'support') return;
+    if (tabId == 'support') {
+      if (this.context.size!.width < CompactPlaygroundHeroLayout.breakpoint) {
+        _openAiSheet();
+      }
+      return;
+    }
     final context = _learnKey.currentContext;
     if (context == null) return;
     Scrollable.ensureVisible(
@@ -1004,15 +1161,16 @@ class _OverviewSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final phone = _isPhone(context);
     final package = viewModel.package;
     return _StudentSection(
       anchorKey: anchorKey,
       title: 'Overview',
       child: Container(
-        padding: const EdgeInsets.all(40),
+        padding: EdgeInsets.all(phone ? 20 : 40),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(40),
+          borderRadius: BorderRadius.circular(phone ? 28 : 40),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1049,6 +1207,7 @@ class _LessonRunnerSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final phone = _isPhone(context);
     final lesson = viewModel.selectedLesson;
     final lessonBlocks = _visibleLessonBlocks(lesson);
     final mastery = viewModel.lessonMasteryStatus(
@@ -1064,10 +1223,10 @@ class _LessonRunnerSection extends StatelessWidget {
           _LessonRail(viewModel: viewModel, onLessonSelected: onLessonSelected),
           const SizedBox(height: 24),
           Container(
-            padding: const EdgeInsets.all(40),
+            padding: EdgeInsets.all(phone ? 20 : 40),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(40),
+              borderRadius: BorderRadius.circular(phone ? 28 : 40),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1142,6 +1301,11 @@ class _LessonRunnerSection extends StatelessWidget {
                       onTap: viewModel.markSelectedLessonUnderstood,
                     ),
                     FilledButton.icon(
+                      style: phone
+                          ? FilledButton.styleFrom(
+                              minimumSize: const Size(0, 44),
+                            )
+                          : null,
                       onPressed: viewModel.selectedLessonReadyToAdvance
                           ? onAdvance
                           : null,
@@ -1472,7 +1636,9 @@ class _MultipleChoiceBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final question = block.question!;
     return Container(
-      padding: const EdgeInsets.fromLTRB(40, 30, 40, 40),
+      padding: _isPhone(context)
+          ? const EdgeInsets.all(16)
+          : const EdgeInsets.fromLTRB(40, 30, 40, 40),
       decoration: BoxDecoration(
         color: complete ? _completeCardColor : const Color(0xFFF0F0EE),
         borderRadius: BorderRadius.circular(30),
@@ -1817,7 +1983,9 @@ class KaiweAnswerButton extends StatelessWidget {
         if (note != null && note.isNotEmpty)
           Padding(
             key: explanationKey,
-            padding: const EdgeInsets.fromLTRB(65, 10, 30, 6),
+            padding: _isPhone(context)
+                ? const EdgeInsets.fromLTRB(16, 10, 16, 6)
+                : const EdgeInsets.fromLTRB(65, 10, 30, 6),
             child: Semantics(
               liveRegion: true,
               child: KaiweCourseText(
@@ -1864,21 +2032,24 @@ class KaiweActionButton extends StatelessWidget {
       child: InkWell(
         onTap: enabled && !done ? onTap : null,
         borderRadius: BorderRadius.circular(18),
-        child: Padding(
+        child: Container(
+          constraints: BoxConstraints(minHeight: _isPhone(context) ? 44 : 0),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             spacing: 8,
             children: [
               if (done) const Icon(Icons.check, size: 18, color: Colors.white),
-              Text(
-                label,
-                style: done
-                    ? const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w500,
-                      )
-                    : null,
+              Flexible(
+                child: Text(
+                  label,
+                  style: done
+                      ? const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w500,
+                        )
+                      : null,
+                ),
               ),
             ],
           ),
@@ -2079,6 +2250,7 @@ class _ContinueCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final phone = _isPhone(context);
     final lessons = viewModel.package.course.lessons;
     if (lessons.isEmpty) return SizedBox(key: anchorKey);
     final mastered = [
@@ -2101,10 +2273,10 @@ class _ContinueCard extends StatelessWidget {
 
     return Container(
       key: anchorKey,
-      padding: const EdgeInsets.all(40),
+      padding: EdgeInsets.all(phone ? 20 : 40),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(40),
+        borderRadius: BorderRadius.circular(phone ? 28 : 40),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -2147,6 +2319,7 @@ class _ContinueCard extends StatelessWidget {
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   spacing: 10,
                   children: [
                     Text(
@@ -2174,7 +2347,14 @@ class _ContinueCard extends StatelessWidget {
           if (narrow) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [text, const SizedBox(height: 28), button],
+              children: [
+                text,
+                const SizedBox(height: 28),
+                if (phone)
+                  SizedBox(width: double.infinity, child: button)
+                else
+                  button,
+              ],
             );
           }
           return Row(

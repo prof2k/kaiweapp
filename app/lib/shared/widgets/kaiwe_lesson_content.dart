@@ -276,7 +276,9 @@ class KaiweLessonContent extends StatelessWidget {
   Widget _highlight() {
     const ink = Color(0xFF0E4D8F);
     return Container(
-      width: KaiweLessonTypography.measure,
+      constraints: const BoxConstraints(
+        maxWidth: KaiweLessonTypography.measure,
+      ),
       padding: const EdgeInsets.all(25),
       decoration: BoxDecoration(
         color: const Color(0xFFEDF6FF),

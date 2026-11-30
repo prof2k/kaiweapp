@@ -12,12 +12,14 @@ enum KaiweMode { studio, playground }
 class KaiweHeader extends StatelessWidget {
   const KaiweHeader({
     this.dark = false,
+    this.compact = false,
     this.showModePill = true,
     this.mode = KaiweMode.studio,
     super.key,
   });
 
   final bool dark;
+  final bool compact;
   final bool showModePill;
   final KaiweMode mode;
 
@@ -25,6 +27,37 @@ class KaiweHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final foreground = dark ? Colors.white : KaiweColors.ink;
     final logoColor = dark ? Colors.white : const Color(0xFF3E2E08);
+
+    if (compact) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            SizedBox(
+              height: 44,
+              child: _LogoHomeButton(
+                logoColor: logoColor,
+                showModePill: false,
+                mode: mode,
+              ),
+            ),
+            PopupMenuButton<String>(
+              tooltip: 'Account menu',
+              onSelected: (route) => Navigator.of(context).pushNamed(route),
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: '/notifications',
+                  child: Text('Notifications'),
+                ),
+                PopupMenuItem(value: '/settings', child: Text('Settings')),
+              ],
+              child: const KaiweUserPill(compact: true),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 50, vertical: 18),
@@ -204,7 +237,9 @@ Future<int> _unreadNotificationCount() async {
 }
 
 class KaiweUserPill extends StatelessWidget {
-  const KaiweUserPill({super.key});
+  const KaiweUserPill({this.compact = false, super.key});
+
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -218,6 +253,17 @@ class KaiweUserPill extends StatelessWidget {
         final roleLabel = profile?.role.label ?? 'LOCAL';
         final avatarAsset = profile?.avatarAsset;
         final isTeacher = profile?.role == KaiweUserRole.teacher;
+
+        if (compact) {
+          return CircleAvatar(
+            radius: 22,
+            backgroundColor: KaiweColors.paper,
+            child: SvgPicture.asset(
+              avatarAsset ?? KaiweAssets.family,
+              width: 40,
+            ),
+          );
+        }
 
         return Container(
           padding: const EdgeInsets.fromLTRB(24, 7, 7, 7),

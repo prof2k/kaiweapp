@@ -38,6 +38,7 @@ class CourseHeroHeader extends StatelessWidget {
     this.headerMode = KaiweMode.studio,
     this.masteredModules,
     this.studentReportActions,
+    this.compactLayout,
     super.key,
   });
 
@@ -63,6 +64,7 @@ class CourseHeroHeader extends StatelessWidget {
   final KaiweMode headerMode;
   final List<bool>? masteredModules;
   final Widget? studentReportActions;
+  final CompactPlaygroundHeroLayout? compactLayout;
 
   static const previewExpandedHeight = 427.0;
   static const editExpandedHeight = 423.0;
@@ -115,6 +117,9 @@ class CourseHeroHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (compactLayout case final layout?) {
+      return _compactHero(layout);
+    }
     final heroHeight =
         height ??
         expandedHeightFor(
@@ -456,6 +461,108 @@ class CourseHeroHeader extends StatelessWidget {
     );
   }
 
+  Widget _compactHero(CompactPlaygroundHeroLayout layout) {
+    final chromeHeight =
+        CompactPlaygroundHeroLayout.chromeHeight *
+        (topChromeLayoutProgress ?? 1).clamp(0.0, 1.0);
+    final chromeOpacity = (topChromeProgress ?? 1).clamp(0.0, 1.0);
+    final titleStyle = layout.titleStyle.copyWith(
+      fontSize: _lerp(layout.titleStyle.fontSize!, 16, collapseProgress),
+    );
+    return KaiweGridBackground(
+      color: KaiweColors.mutedHero(course.color),
+      height: height ?? layout.expandedHeight,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: chromeHeight,
+            child: ClipRect(
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: CompactPlaygroundHeroLayout.chromeHeight,
+                    child: IgnorePointer(
+                      ignoring: chromeOpacity < .5,
+                      child: ExcludeFocus(
+                        excluding: chromeOpacity < .5,
+                        child: ExcludeSemantics(
+                          excluding: chromeOpacity < .5,
+                          child: Opacity(
+                            opacity: chromeOpacity,
+                            child: const KaiweHeader(dark: true, compact: true),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: CompactPlaygroundHeroLayout.gutter,
+              ),
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Back',
+                    color: Colors.white,
+                    onPressed: onBack,
+                    icon: const Icon(Icons.arrow_back),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final lineHeight =
+                            layout.textScaler.scale(titleStyle.fontSize!) *
+                            titleStyle.height!;
+                        return Text(
+                          course.title,
+                          style: titleStyle,
+                          maxLines: (constraints.maxHeight / lineHeight)
+                              .floor()
+                              .clamp(1, 4),
+                          overflow: TextOverflow.ellipsis,
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (masteredModules case final modules?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                CompactPlaygroundHeroLayout.gutter,
+                0,
+                CompactPlaygroundHeroLayout.gutter,
+                8,
+              ),
+              child: _CompletionBar.forMastery(modules).withLabel(),
+            ),
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: CompactPlaygroundHeroLayout.gutter,
+            ),
+            child: CourseHeroTabs(
+              tabs: tabs,
+              activeTab: activeTab,
+              onTabSelected: onTabSelected,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   double _lerp(double start, double end, double t) {
     return start + (end - start) * t;
   }
@@ -468,6 +575,44 @@ class CourseHeroHeader extends StatelessWidget {
     )..layout(maxWidth: maxWidth);
     return painter.width.clamp(0.0, maxWidth);
   }
+}
+
+class CompactPlaygroundHeroLayout {
+  CompactPlaygroundHeroLayout({
+    required double width,
+    required this.textScaler,
+    required String title,
+    required TextDirection direction,
+  }) : titleStyle = TextStyle(
+         fontFamily: 'Slippery Trial',
+         color: Colors.white,
+         fontSize: width < 600 ? 32 : 40,
+         height: 1.15,
+       ) {
+    final painter = TextPainter(
+      text: TextSpan(text: title, style: titleStyle),
+      textDirection: direction,
+      textScaler: textScaler,
+      maxLines: 4,
+      ellipsis: '…',
+    )..layout(maxWidth: (width - 2 * gutter - 56).clamp(0, double.infinity));
+    expandedHeight =
+        chromeHeight +
+        collapsedHeight -
+        48 +
+        painter.height.clamp(48, double.infinity) +
+        24;
+    painter.dispose();
+  }
+
+  static const breakpoint = 1100.0;
+  static const gutter = 18.0;
+  static const chromeHeight = 64.0;
+  static const collapsedHeight = 144.0;
+
+  final TextScaler textScaler;
+  final TextStyle titleStyle;
+  late final double expandedHeight;
 }
 
 class CourseHeroHeaderDelegate extends SliverPersistentHeaderDelegate {
@@ -491,6 +636,7 @@ class CourseHeroHeaderDelegate extends SliverPersistentHeaderDelegate {
     this.headerMode = KaiweMode.studio,
     this.masteredModules,
     this.studentReportActions,
+    this.compactLayout,
   });
 
   final StudioCourse course;
@@ -512,18 +658,25 @@ class CourseHeroHeaderDelegate extends SliverPersistentHeaderDelegate {
   final KaiweMode headerMode;
   final List<bool>? masteredModules;
   final Widget? studentReportActions;
+  final CompactPlaygroundHeroLayout? compactLayout;
 
   @override
-  double get maxExtent => CourseHeroHeader.expandedHeightFor(
-    course: course,
-    editMode: editMode,
-    headerMode: headerMode,
-  );
+  double get maxExtent =>
+      compactLayout?.expandedHeight ??
+      CourseHeroHeader.expandedHeightFor(
+        course: course,
+        editMode: editMode,
+        headerMode: headerMode,
+      );
 
   @override
   double get minExtent =>
-      CourseHeroHeader.collapsedHeroHeight +
-      CourseHeroHeader.topChromeHeight *
+      (compactLayout == null
+          ? CourseHeroHeader.collapsedHeroHeight
+          : CompactPlaygroundHeroLayout.collapsedHeight) +
+      (compactLayout == null
+              ? CourseHeroHeader.topChromeHeight
+              : CompactPlaygroundHeroLayout.chromeHeight) *
           topChromeLayoutProgress.clamp(0.0, 1.0);
 
   @override
@@ -549,6 +702,7 @@ class CourseHeroHeaderDelegate extends SliverPersistentHeaderDelegate {
       onToggleMode: onToggleMode,
       onTabSelected: onTabSelected,
       height: currentExtent,
+      compactLayout: compactLayout,
       collapseProgress: progress,
       showTopChrome: showTopChrome,
       topChromeProgress: topChromeProgress,
@@ -565,7 +719,8 @@ class CourseHeroHeaderDelegate extends SliverPersistentHeaderDelegate {
 
   @override
   bool shouldRebuild(covariant CourseHeroHeaderDelegate oldDelegate) {
-    return course != oldDelegate.course ||
+    return compactLayout != oldDelegate.compactLayout ||
+        course != oldDelegate.course ||
         activeTab != oldDelegate.activeTab ||
         editMode != oldDelegate.editMode ||
         editProgress != oldDelegate.editProgress ||
