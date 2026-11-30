@@ -6,7 +6,9 @@
   let sdkReady;
 
   async function loadFirebase() {
-    const { firebase, appCheckSiteKey, appCheckDebug, cloudModel } = config;
+    const {
+      firebase, appCheckSiteKey, appCheckDebug, cloudModel, cloudLocation,
+    } = config;
     const [appSdk, checkSdk, aiSdk] = await Promise.all([
       import(`${sdkUrl}/firebase-app.js`),
       import(`${sdkUrl}/firebase-app-check.js`),
@@ -26,7 +28,7 @@
     }
 
     return {
-      ai: aiSdk.getAI(app, { backend: new aiSdk.GoogleAIBackend() }),
+      ai: aiSdk.getAI(app, { backend: new aiSdk.AgentPlatformBackend(cloudLocation) }),
       aiSdk,
       cloudModel,
       appCheckConfigured: Boolean(appCheckSiteKey || useDebug),

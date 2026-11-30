@@ -31,9 +31,11 @@ Use Flutter and Xcode 27 with Flutter’s Swift Package Manager integration.
 Enable Apple Intelligence in System Settings to use the on-device model on a
 supported Mac running macOS 26 or later.
 
-For cloud inference, enable Firebase AI Logic with the Gemini Developer API and
-register the Apple app with bundle ID `com.kaiwe.app`. Store its Firebase
-configuration in the gitignored `app/firebase-macos.local.json`.
+For cloud inference, enable Firebase AI Logic with the Vertex AI Gemini API
+backend (called Agent Platform in the SDKs). Use the Firebase Blaze plan with an
+active Cloud Billing account and enable `aiplatform.googleapis.com` on the
+Firebase project. Register the Apple app with bundle ID `com.kaiwe.app` and store
+its Firebase configuration in the gitignored `app/firebase-macos.local.json`.
 
 | Dart define | Value |
 | --- | --- |
@@ -41,6 +43,7 @@ configuration in the gitignored `app/firebase-macos.local.json`.
 | `KAIWE_FIREBASE_APP_ID` | Registered Apple app ID |
 | `KAIWE_FIREBASE_API_KEY` | Firebase app API key |
 | `KAIWE_FIREBASE_SENDER_ID` | Firebase messaging sender ID |
+| `KAIWE_FIREBASE_AI_LOCATION` | Optional backend location for Apple and web builds. Defaults to `global`, which is required for the default `gemini-3.5-flash-lite` model. |
 | `KAIWE_FIREBASE_APP_CHECK_DEBUG` | Set to `true` only for local development with a privately registered App Check debug token |
 | `KAIWE_FIREBASE_APP_CHECK_DEBUG_TOKEN` | Registered App Check debug token for local development |
 
@@ -53,7 +56,8 @@ flutter build macos --dart-define-from-file=firebase-macos.local.json
 
 For local App Check debugging, the app uses the token from the ignored
 configuration first and then checks the `FIRAAppCheckDebugToken` process
-environment variable.
+environment variable. On macOS, the debug provider uses limited-use App Check
+tokens for cloud inference so ad-hoc builds can run without Keychain Sharing.
 
 The Apple configuration also works for iOS when the corresponding Apple app is
 registered. Set up App Attest for distribution builds. The standard local macOS

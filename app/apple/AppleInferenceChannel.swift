@@ -65,6 +65,8 @@ final class AppleInferenceChannel {
         return
       }
       let cloudModel = arguments["cloudModel"] as? String
+      let cloudLocation = arguments["cloudLocation"] as? String
+      let useLimitedUseAppCheckTokens = arguments["useLimitedUseAppCheckTokens"] as? Bool ?? false
       let maximumTokens = arguments["maximumTokens"] as? Int
       activeRequests[id] = Task { @MainActor in
         defer { activeRequests.removeValue(forKey: id) }
@@ -74,7 +76,9 @@ final class AppleInferenceChannel {
             prompt: prompt,
             instructions: instructions,
             maximumTokens: maximumTokens,
-            cloudModel: cloudModel
+            cloudModel: cloudModel,
+            cloudLocation: cloudLocation,
+            useLimitedUseAppCheckTokens: useLimitedUseAppCheckTokens
           )
           try Task.checkCancellation()
           result(text)
@@ -97,7 +101,9 @@ final class AppleInferenceChannel {
     prompt: String,
     instructions: String,
     maximumTokens: Int?,
-    cloudModel: String?
+    cloudModel: String?,
+    cloudLocation: String?,
+    useLimitedUseAppCheckTokens: Bool
   ) async throws -> String {
     guard #available(iOS 26.0, macOS 26.0, *) else { throw ModelUnavailable() }
 
@@ -106,8 +112,12 @@ final class AppleInferenceChannel {
       guard #available(iOS 27.0, macOS 27.0, *) else { throw ModelUnavailable() }
       // Flutter initializes the default app and activates its App Check
       // provider before invoking this method.
-      guard let app = FirebaseApp.app() else { throw ModelUnavailable() }
-      let ai = FirebaseAI.firebaseAI(app: app, backend: .googleAI())
+      guard let app = FirebaseApp.app(), let cloudLocation else { throw ModelUnavailable() }
+      let ai = FirebaseAI.firebaseAI(
+        app: app,
+        backend: .agentPlatform(location: cloudLocation),
+        useLimitedUseAppCheckTokens: useLimitedUseAppCheckTokens
+      )
       session = LanguageModelSession(
         model: ai.geminiLanguageModel(name: cloudModel),
         instructions: instructions

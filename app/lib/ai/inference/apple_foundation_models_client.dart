@@ -63,7 +63,7 @@ class AppleFoundationModelsClient implements InferenceClient {
 
   Future<String> generate(
     InferenceRequest request, {
-    String? cloudModel,
+    ({String model, String location, bool useLimitedUseAppCheckTokens})? cloud,
   }) async {
     final requestId = '${_nextRequest++}';
     final cancellation = request.cancellationToken;
@@ -80,13 +80,17 @@ class AppleFoundationModelsClient implements InferenceClient {
         'prompt': inferencePrompt(request),
         'instructions': instructions,
         'maximumTokens':
-            request.maxOutputTokens ?? (cloudModel == null ? 750 : null),
-        'cloudModel': cloudModel,
+            request.maxOutputTokens ?? (cloud == null ? 750 : null),
+        if (cloud != null) ...{
+          'cloudModel': cloud.model,
+          'cloudLocation': cloud.location,
+          'useLimitedUseAppCheckTokens': cloud.useLimitedUseAppCheckTokens,
+        },
       });
       final response = await awaitInference(
         pending,
         cancellation,
-        cloudModel == null
+        cloud == null
             ? const Duration(seconds: 30)
             : const Duration(seconds: 120),
       );
@@ -105,7 +109,7 @@ class AppleFoundationModelsClient implements InferenceClient {
     } on PlatformException {
       cancellation?.throwIfCancelled();
       throw InferenceUnavailableException(
-        cloudModel == null
+        cloud == null
             ? 'The Apple on-device model could not finish this request. Try again or allow cloud fallback in Settings.'
             : 'Firebase AI could not respond. Check your connection and Firebase setup, then try again.',
       );

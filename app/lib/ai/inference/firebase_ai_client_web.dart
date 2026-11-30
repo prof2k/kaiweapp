@@ -39,6 +39,10 @@ InferenceClient? createFirebaseAIClient({required bool Function() allowCloud}) {
         'KAIWE_FIREBASE_CLOUD_MODEL',
         defaultValue: 'gemini-3.5-flash-lite',
       ),
+      'cloudLocation': const String.fromEnvironment(
+        'KAIWE_FIREBASE_AI_LOCATION',
+        defaultValue: 'global',
+      ),
     }).toJS,
   );
   return _FirebaseAIClient(allowCloud);

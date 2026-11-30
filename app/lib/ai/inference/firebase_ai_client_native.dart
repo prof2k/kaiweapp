@@ -38,6 +38,16 @@ class _AppleFirebaseAIClient implements InferenceClient {
     'KAIWE_FIREBASE_CLOUD_MODEL',
     defaultValue: 'gemini-3.5-flash-lite',
   );
+  static const _location = String.fromEnvironment(
+    'KAIWE_FIREBASE_AI_LOCATION',
+    defaultValue: 'global',
+  );
+  static const _useDebugAppCheck = bool.fromEnvironment(
+    'KAIWE_FIREBASE_APP_CHECK_DEBUG',
+  );
+  // Ad-hoc macOS builds cannot persist Firebase App Check tokens in Keychain.
+  static final _useLimitedUseAppCheckTokens =
+      Platform.isMacOS && _useDebugAppCheck;
   static const _foundationModels = AppleFoundationModelsClient();
 
   final FirebaseOptions _options;
@@ -54,13 +64,12 @@ class _AppleFirebaseAIClient implements InferenceClient {
     final app = Firebase.apps.isEmpty
         ? await Firebase.initializeApp(options: _options)
         : Firebase.app();
-    const useDebug = bool.fromEnvironment('KAIWE_FIREBASE_APP_CHECK_DEBUG');
     const configuredDebugToken = String.fromEnvironment(
       'KAIWE_FIREBASE_APP_CHECK_DEBUG_TOKEN',
     );
     final appCheck = FirebaseAppCheck.instanceFor(app: app);
     await appCheck.activate(
-      providerApple: useDebug
+      providerApple: _useDebugAppCheck
           ? AppleDebugProvider(
               debugToken: configuredDebugToken.isNotEmpty
                   ? configuredDebugToken
@@ -68,7 +77,11 @@ class _AppleFirebaseAIClient implements InferenceClient {
             )
           : const AppleAppAttestProvider(),
     );
-    return FirebaseAI.googleAI(app: app);
+    return FirebaseAI.agentPlatform(
+      app: app,
+      location: _location,
+      useLimitedUseAppCheckTokens: _useLimitedUseAppCheckTokens,
+    );
   }
 
   void _requireCloud(InferenceRequest request) {
@@ -140,7 +153,14 @@ class _AppleFirebaseAIClient implements InferenceClient {
           await _foundationModels.supportsCloudAdapter;
       _requireCloud(request);
       final output = useAdapter
-          ? await _foundationModels.generate(request, cloudModel: _model)
+          ? await _foundationModels.generate(
+              request,
+              cloud: (
+                model: _model,
+                location: _location,
+                useLimitedUseAppCheckTokens: _useLimitedUseAppCheckTokens,
+              ),
+            )
           : (await awaitInference(
               _modelFor(ai, request).generateContent(content),
               request.cancellationToken,
