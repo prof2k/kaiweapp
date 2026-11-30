@@ -60,7 +60,11 @@ import UIKit
 
   @discardableResult
   func handleLearnURL(_ url: URL, notifyFlutter: Bool) -> Bool {
-    guard url.pathExtension.lowercased() == "learn" else { return false }
+    // WhatsApp and other apps may hand over a .learn bundle as .zip or with
+    // no extension; the importer validates the package contents.
+    guard url.isFileURL,
+          ["learn", "zip", ""].contains(url.pathExtension.lowercased())
+    else { return false }
     do {
       let stagedPath = try stageLearnFile(url)
       let delivery = FileOpenDelivery(id: UUID().uuidString, path: stagedPath)
@@ -102,7 +106,7 @@ import UIKit
       withIntermediateDirectories: true
     )
     let destination = incomingDirectory.appendingPathComponent(
-      "\(UUID().uuidString)-\(sourceURL.lastPathComponent)"
+      "\(UUID().uuidString)-\(sourceURL.deletingPathExtension().lastPathComponent).learn"
     )
     try FileManager.default.copyItem(at: sourceURL, to: destination)
     return destination.path
