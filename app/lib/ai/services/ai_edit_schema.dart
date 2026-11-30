@@ -51,7 +51,11 @@ class AiEditSchema {
                 'originalText': {'type': 'string'},
                 'proposedText': {'type': 'string'},
                 'replacementText': {'type': 'string'},
-                'content': {'type': 'string'},
+                'content': {
+                  'type': 'string',
+                  'description':
+                      'New content for insert_after or append_to_section.',
+                },
                 'contentType': {'type': 'string', 'enum': _contentTypes},
                 'sectionId': {'type': 'string'},
                 'lessonId': {'type': 'string'},
@@ -90,7 +94,15 @@ class AiEditSchema {
       originalText: _string(json['originalText']),
       proposedText: _string(json['proposedText']),
       replacementText: _string(json['replacementText']),
-      content: _string(json['content']),
+      content: switch (type) {
+        KaiweAiEditActionType.insertAfter ||
+        KaiweAiEditActionType.appendToSection => [
+          json['content'],
+          json['replacementText'],
+          json['proposedText'],
+        ].map(_string).firstWhere((text) => text.isNotEmpty, orElse: () => ''),
+        _ => _string(json['content']),
+      },
       contentType: _parseContentType(json['contentType'] as String?),
       sectionId: _string(json['sectionId']),
       lessonId: _string(json['lessonId']),

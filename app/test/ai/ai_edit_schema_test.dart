@@ -3,6 +3,19 @@ import 'package:kaiwe/ai/services/ai_edit_schema.dart';
 import 'package:kaiwe/domain/models/ai_edit.dart';
 
 void main() {
+  test(
+    'insert actions use edit text even when it arrives in a replacement field',
+    () {
+      const schema = AiEditSchema();
+      final action = schema.actionFromJson({
+        'action': 'insert_after',
+        'targetId': 'p-Anchor',
+        'replacementText': 'Compare equal slices of bread.',
+      });
+      expect(action.content, 'Compare equal slices of bread.');
+    },
+  );
+
   test('AiEditSchema exposes the structured edit actions', () {
     const registry = AiEditSchema();
     final schema = registry.fallbackSchema['schema'] as Map<String, Object?>;

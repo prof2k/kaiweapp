@@ -164,6 +164,7 @@ class AiEditActionApplier {
   LessonBlock? _blockFromPayload(Map<String, dynamic> payload) {
     if (payload.isEmpty) return null;
     final type = payload['type'] as String?;
+    if (type == null) return null;
     if (type == 'markdown') {
       final markdown = (payload['content'] ?? payload['text']) as String?;
       if (markdown == null || markdown.trim().isEmpty) return null;

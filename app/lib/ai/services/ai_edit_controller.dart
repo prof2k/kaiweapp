@@ -85,15 +85,23 @@ class KaiweAiEditController {
                   package,
                   target,
                 ) &&
-                (action.type != KaiweAiEditActionType.applyEdit ||
-                    action.replacementText.trim().isNotEmpty) &&
-                (action.type != KaiweAiEditActionType.proposeEdit ||
-                    action.canApplyProposal),
+                _hasActionContent(action),
           );
     } on TypeError {
       return false;
     }
   }
+
+  bool _hasActionContent(KaiweAiEditAction action) => switch (action.type) {
+    KaiweAiEditActionType.applyEdit => action.replacementText.isNotEmpty,
+    KaiweAiEditActionType.proposeEdit => action.canApplyProposal,
+    KaiweAiEditActionType.insertAfter =>
+      action.contentType == KaiweAiEditContentType.quiz
+          ? action.questionText.isNotEmpty
+          : action.content.isNotEmpty,
+    KaiweAiEditActionType.appendToSection => action.content.isNotEmpty,
+    _ => true,
+  };
 
   Future<List<InferenceAttachment>> _audioAttachments(String? audioPath) async {
     if (audioPath == null || audioPath.trim().isEmpty) return const [];
@@ -165,9 +173,12 @@ class KaiweAiEditController {
   String _editPrompt(KaiweAiEditTarget? target) {
     const base =
         'Return one typed action. Apply clear requests and confirmations of a pending proposal from recentConversation. '
-        'For vague requests, offer one concrete propose_edit with proposedText and a valid targetId. '
-        'Use targetType block or selection for a replacement, or section with the insertion anchor ID for an addition. '
-        'For requested additions, use insert_after and the last relevant block ID in scope. '
+        'For vague requests, return propose_edit with the literal proposedText and a valid targetId. '
+        'Use targetType block or selection for replacements and section for additions. '
+        'For requested additions, return insert_after with targetId set to the last relevant block ID '
+        'in scope, lessonId set to its lesson, and content containing the actual new Markdown. '
+        'For replacements, return apply_edit with targetId and replacementText. '
+        'Put the edit itself in the action and a short description in message. '
         'In list blocks, preserve unchanged items and return one unmarked item per line. '
         'Answer questions directly. Keep teacher-facing messages short.';
     if (target == null) return base;
