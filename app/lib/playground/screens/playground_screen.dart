@@ -582,8 +582,6 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
   double _lastScrollOffset = 0;
   double _scrollOffset = 0;
   final _learnKey = GlobalKey();
-  final _supportKey = GlobalKey();
-  final _progressKey = GlobalKey();
   String activeTab = 'learn';
   bool _showAi = true;
 
@@ -703,16 +701,6 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                                       viewModel: viewModel,
                                       onLessonSelected: _selectLesson,
                                       onAdvance: _completeAndAdvance,
-                                    ),
-                                    const SizedBox(height: 42),
-                                    _KaiweAiSupportSection(
-                                      anchorKey: _supportKey,
-                                      viewModel: viewModel,
-                                    ),
-                                    const SizedBox(height: 42),
-                                    _ProgressSection(
-                                      anchorKey: _progressKey,
-                                      viewModel: viewModel,
                                     ),
                                   ],
                                 ),
@@ -852,12 +840,9 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
       activeTab = tabId;
       if (tabId == 'support') _showAi = true;
     });
-    final key = switch (tabId) {
-      'learn' => _learnKey,
-      'support' => _supportKey,
-      _ => _learnKey,
-    };
-    final context = key.currentContext;
+    // The Kaiwe AI tab opens the side panel; only the lesson scrolls.
+    if (tabId == 'support') return;
+    final context = _learnKey.currentContext;
     if (context == null) return;
     Scrollable.ensureVisible(
       context,
@@ -1256,32 +1241,6 @@ class _ModuleRow extends StatelessWidget {
   }
 }
 
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 16, color: KaiweColors.green),
-          const SizedBox(width: 7),
-          Text(label, style: const TextStyle(fontSize: 12)),
-        ],
-      ),
-    );
-  }
-}
-
 class _LessonRunnerSection extends StatelessWidget {
   const _LessonRunnerSection({
     required this.anchorKey,
@@ -1470,52 +1429,6 @@ class _LessonMasteryBanner extends StatelessWidget {
   }
 }
 
-class _KaiweAiSupportSection extends StatelessWidget {
-  const _KaiweAiSupportSection({
-    required this.anchorKey,
-    required this.viewModel,
-  });
-
-  final GlobalKey anchorKey;
-  final PlaygroundViewModel viewModel;
-
-  @override
-  Widget build(BuildContext context) {
-    return _StudentSection(
-      anchorKey: anchorKey,
-      title: 'Kaiwe AI help',
-      child: Container(
-        padding: const EdgeInsets.all(26),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: KaiweColors.line),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Ask Kaiwe AI for help with this module.',
-              style: TextStyle(fontSize: 20, height: 1.25),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Ask for a simpler explanation, another example, or help reviewing a missed check.',
-              style: TextStyle(color: KaiweColors.mutedInk, height: 1.5),
-            ),
-            const SizedBox(height: 18),
-            _StatusPill(
-              icon: Icons.forum_outlined,
-              label:
-                  '${viewModel.aiHelpInteractionsForLesson(viewModel.selectedLessonIndex)} saved help interactions',
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _LessonRail extends StatelessWidget {
   const _LessonRail({required this.viewModel, required this.onLessonSelected});
 
@@ -1573,63 +1486,6 @@ class _LessonRail extends StatelessWidget {
             ),
           );
         },
-      ),
-    );
-  }
-}
-
-class _ProgressSection extends StatelessWidget {
-  const _ProgressSection({required this.anchorKey, required this.viewModel});
-
-  final GlobalKey anchorKey;
-  final PlaygroundViewModel viewModel;
-
-  @override
-  Widget build(BuildContext context) {
-    final total = viewModel.package.course.lessons.length;
-    return _StudentSection(
-      anchorKey: anchorKey,
-      title: 'Your progress',
-      child: Container(
-        padding: const EdgeInsets.all(30),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(34),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${viewModel.unlockedLessonCount} of $total lessons ready',
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 16),
-            LinearProgressIndicator(value: viewModel.courseProgress),
-            const SizedBox(height: 22),
-            for (var index = 0; index < total; index++)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Row(
-                  children: [
-                    Icon(
-                      viewModel.isLessonUnlocked(index)
-                          ? Icons.check_circle
-                          : Icons.lock,
-                      color: viewModel.isLessonUnlocked(index)
-                          ? KaiweColors.green
-                          : KaiweColors.mutedInk,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: KaiweCourseText(
-                        viewModel.package.course.lessons[index].title,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
       ),
     );
   }
