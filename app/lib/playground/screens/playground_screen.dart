@@ -314,8 +314,8 @@ class _StudentCourseScreenState extends State<StudentCourseScreen>
     ),
     CourseHeroTabData(
       id: 'modules',
-      label: 'Modules',
-      asset: KaiweAssets.modules,
+      label: 'Continue',
+      icon: Icons.play_arrow_rounded,
     ),
   ];
 
@@ -420,15 +420,15 @@ class _StudentCourseScreenState extends State<StudentCourseScreen>
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    _OverviewSection(
-                                      anchorKey: _overviewKey,
-                                      viewModel: viewModel,
-                                    ),
-                                    const SizedBox(height: 42),
-                                    _ModulesSection(
+                                    _ContinueCard(
                                       anchorKey: _modulesKey,
                                       viewModel: viewModel,
                                       onOpenLesson: _openLesson,
+                                    ),
+                                    const SizedBox(height: 42),
+                                    _OverviewSection(
+                                      anchorKey: _overviewKey,
+                                      viewModel: viewModel,
                                     ),
                                   ],
                                 ),
@@ -1028,132 +1028,6 @@ class _OverviewSection extends StatelessWidget {
               ],
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ModulesSection extends StatelessWidget {
-  const _ModulesSection({
-    required this.anchorKey,
-    required this.viewModel,
-    required this.onOpenLesson,
-  });
-
-  final GlobalKey anchorKey;
-  final PlaygroundViewModel viewModel;
-  final ValueChanged<int> onOpenLesson;
-
-  @override
-  Widget build(BuildContext context) {
-    return _StudentSection(
-      anchorKey: anchorKey,
-      title: 'Modules',
-      child: Column(
-        children: [
-          for (
-            var index = 0;
-            index < viewModel.package.course.lessons.length;
-            index++
-          )
-            Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: _ModuleRow(
-                index: index,
-                viewModel: viewModel,
-                onTap: () => onOpenLesson(index),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ModuleRow extends StatelessWidget {
-  const _ModuleRow({
-    required this.index,
-    required this.viewModel,
-    required this.onTap,
-  });
-
-  final int index;
-  final PlaygroundViewModel viewModel;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final lesson = viewModel.package.course.lessons[index];
-    final unlocked = viewModel.isLessonUnlocked(index);
-    final status = viewModel.lessonMasteryStatus(index);
-    return Material(
-      color: unlocked ? Colors.white : KaiweColors.line.withValues(alpha: .45),
-      borderRadius: BorderRadius.circular(24),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(24),
-        child: Padding(
-          padding: const EdgeInsets.all(22),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: unlocked ? KaiweColors.greenSoft : Colors.white,
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  status.readyToAdvance
-                      ? Icons.check
-                      : unlocked
-                      ? Icons.play_arrow
-                      : Icons.lock,
-                  color: unlocked
-                      ? KaiweColors.deepGreen
-                      : KaiweColors.mutedInk,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    KaiweCourseText(
-                      '${index + 1}. ${lesson.title}',
-                      inlineOnly: true,
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        height: 1.18,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      status.readyToAdvance
-                          ? 'Mastered'
-                          : unlocked
-                          ? '${status.completedChecks}/${status.totalChecks} checks complete'
-                          : 'Locked until the previous module is mastered',
-                      style: const TextStyle(
-                        color: KaiweColors.mutedInk,
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 14),
-              Icon(
-                unlocked ? Icons.arrow_forward : Icons.lock_outline,
-                color: KaiweColors.mutedInk,
-              ),
-            ],
-          ),
         ),
       ),
     );
@@ -2189,3 +2063,168 @@ bool _showsInlineFeedback(PlaygroundViewModel viewModel, LessonBlock block) =>
     !viewModel.evaluating &&
     viewModel.feedbackStatus == null &&
     viewModel.feedbackRoute == null;
+
+/// Where a returning student picks up: their current module, its stage in the
+/// course, and one clear way back in.
+class _ContinueCard extends StatelessWidget {
+  const _ContinueCard({
+    required this.anchorKey,
+    required this.viewModel,
+    required this.onOpenLesson,
+  });
+
+  final GlobalKey anchorKey;
+  final PlaygroundViewModel viewModel;
+  final ValueChanged<int> onOpenLesson;
+
+  @override
+  Widget build(BuildContext context) {
+    final lessons = viewModel.package.course.lessons;
+    if (lessons.isEmpty) return SizedBox(key: anchorKey);
+    final mastered = [
+      for (var index = 0; index < lessons.length; index++)
+        viewModel.lessonMasteryStatus(index).readyToAdvance,
+    ];
+    final current = mastered.indexWhere((done) => !done);
+    final finished = current < 0;
+    final index = finished ? lessons.length - 1 : current;
+    final status = viewModel.lessonMasteryStatus(index);
+    final started = status.completedChecks > 0;
+    final eyebrow = finished
+        ? 'Course complete'
+        : '${started ? 'Continue' : 'Up next'} · Module ${index + 1} of ${lessons.length}';
+    final detail = finished
+        ? 'You mastered all ${lessons.length} modules. Revisit any lesson to practise.'
+        : status.totalChecks == 0
+        ? 'Read through the lesson to finish this module.'
+        : '${status.completedChecks} of ${status.totalChecks} checks complete';
+
+    return Container(
+      key: anchorKey,
+      padding: const EdgeInsets.all(40),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(40),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = constraints.maxWidth < 560;
+          final text = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(eyebrow.toUpperCase(), style: KaiweLessonTypography.eyebrow),
+              const SizedBox(height: 20),
+              KaiweCourseText(
+                finished
+                    ? viewModel.package.course.title
+                    : lessons[index].title,
+                style: KaiweLessonTypography.title,
+                inlineOnly: true,
+              ),
+              const SizedBox(height: 24),
+              _ModuleStages(mastered: mastered, current: finished ? -1 : index),
+              const SizedBox(height: 14),
+              Text(
+                detail,
+                style: KaiweLessonTypography.body.copyWith(
+                  height: 1.4,
+                  color: KaiweColors.mutedInk,
+                ),
+              ),
+            ],
+          );
+          final button = Material(
+            color: KaiweColors.ink,
+            borderRadius: BorderRadius.circular(30),
+            child: InkWell(
+              key: const ValueKey('playground-continue'),
+              onTap: () => onOpenLesson(finished ? 0 : index),
+              borderRadius: BorderRadius.circular(30),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 28,
+                  vertical: 18,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 10,
+                  children: [
+                    Text(
+                      finished
+                          ? 'Review'
+                          : started
+                          ? 'Continue'
+                          : 'Start',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const Icon(
+                      Icons.arrow_forward,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+          if (narrow) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [text, const SizedBox(height: 28), button],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(child: text),
+              const SizedBox(width: 32),
+              button,
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// One segment per module: mastered, current, or still ahead.
+class _ModuleStages extends StatelessWidget {
+  const _ModuleStages({required this.mastered, required this.current});
+
+  final List<bool> mastered;
+  final int current;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label:
+          '${mastered.where((done) => done).length} of ${mastered.length} modules mastered',
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Row(
+          spacing: 6,
+          children: [
+            for (var index = 0; index < mastered.length; index++)
+              Expanded(
+                child: Container(
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: mastered[index]
+                        ? KaiweColors.green
+                        : index == current
+                        ? KaiweColors.ink
+                        : KaiweColors.line,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
