@@ -1,3 +1,4 @@
+import 'dart:ui' show ImageFilter;
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
@@ -672,6 +673,11 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
   final _learnKey = GlobalKey();
   String activeTab = 'learn';
   bool _showAi = true;
+  final _mobileConversation = KaiweAiConversation();
+  final _summaryConversation = KaiweAiConversation();
+  final _celebratedLessons = <String>{};
+  bool _openingMastery = false;
+  OverlayEntry? _confettiOverlay;
 
   static const _tabs = [
     CourseHeroTabData(id: 'learn', label: 'Lesson', asset: KaiweAssets.modules),
@@ -685,6 +691,8 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
   @override
   void initState() {
     super.initState();
+    widget.viewModel.addListener(_checkMastery);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkMastery());
     if (widget.viewModel.selectedLessonIndex != widget.initialLessonIndex) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) widget.viewModel.selectLesson(widget.initialLessonIndex);
@@ -699,12 +707,14 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
     )..addListener(() => setState(() {}));
     _confettiController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1800),
+      duration: const Duration(seconds: 5),
     );
   }
 
   @override
   void dispose() {
+    widget.viewModel.removeListener(_checkMastery);
+    _removeConfetti();
     _scrollController.removeListener(_handleScrollOffsetChanged);
     _scrollController.dispose();
     _topChromeController.dispose();
@@ -724,22 +734,11 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
         final compact = _usesCompactPlayground(context);
         return Scaffold(
           backgroundColor: KaiweColors.paper,
-          bottomNavigationBar: compact
-              ? SafeArea(
-                  top: false,
-                  minimum: const EdgeInsets.fromLTRB(18, 6, 18, 8),
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    heightFactor: 1,
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 44),
-                      ),
-                      onPressed: _openAiSheet,
-                      icon: const FyreMark(),
-                      label: const Text('Ask Fyre'),
-                    ),
-                  ),
+          floatingActionButton: compact
+              ? FloatingActionButton(
+                  tooltip: 'Ask Fyre',
+                  onPressed: _openAiSheet,
+                  child: const FyreMark(),
                 )
               : null,
           body: SafeArea(
@@ -825,7 +824,19 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                                         anchorKey: _learnKey,
                                         viewModel: viewModel,
                                         onLessonSelected: _selectLesson,
-                                        onAdvance: _completeAndAdvance,
+                                        onStageChanged: _changeStage,
+                                        onAdvanceStage: _advanceStage,
+                                        onQuizHelp: (block) =>
+                                            _openAiSheet(question: block),
+                                        summaryChat: SizedBox(
+                                          height: 420,
+                                          child: AskKaiweAiBar.panel(
+                                            conversation: _summaryConversation,
+                                            hintText:
+                                                'Ask Fyre about this lesson...',
+                                            onSubmitted: _askKaiweAi,
+                                          ),
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -853,22 +864,6 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                           ),
                         ),
                       ),
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: RepaintBoundary(
-                          child: AnimatedBuilder(
-                            animation: _confettiController,
-                            builder: (context, _) {
-                              return CustomPaint(
-                                painter: _KaiweConfettiPainter(
-                                  progress: _confettiController.value,
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                    ),
                   ],
                 );
               },
@@ -883,8 +878,7 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
     final direction = notification.direction;
     final offset = notification.metrics.pixels;
     final shouldShow = offset <= 8 || direction == ScrollDirection.forward;
-    final shouldHide =
-        _isHeroCollapseComplete(offset) && direction == ScrollDirection.reverse;
+    final shouldHide = offset > 8 && direction == ScrollDirection.reverse;
     if (shouldShow != _showTopChrome && (shouldShow || shouldHide)) {
       _setTopChromeVisible(shouldShow);
     }
@@ -900,33 +894,10 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
       setState(() => _scrollOffset = offset);
     }
     final shouldShow = offset <= 8 || delta < -3;
-    final shouldHide = _isHeroCollapseComplete(offset) && delta > 3;
+    final shouldHide = offset > 8 && delta > 3;
     if (shouldShow != _showTopChrome && (shouldShow || shouldHide)) {
       _setTopChromeVisible(shouldShow);
     }
-  }
-
-  bool _isHeroCollapseComplete(double offset) {
-    final course = _studentCourse(widget.viewModel.package);
-    final width = context.size!.width;
-    if (width < CompactPlaygroundHeroLayout.breakpoint) {
-      final contentWidth = width - MediaQuery.paddingOf(context).horizontal;
-      final layout = _compactHeroLayout(context, contentWidth, course);
-      return offset >=
-          layout.expandedHeight -
-              CompactPlaygroundHeroLayout.collapsedHeight -
-              CompactPlaygroundHeroLayout.chromeHeight;
-    }
-    final expandedHeight = CourseHeroHeader.expandedHeightFor(
-      course: course,
-      editMode: false,
-      headerMode: KaiweMode.playground,
-    );
-    final collapseCompleteOffset =
-        expandedHeight -
-        CourseHeroHeader.collapsedHeroHeight -
-        CourseHeroHeader.topChromeHeight;
-    return offset >= collapseCompleteOffset;
   }
 
   void _setTopChromeVisible(bool visible) {
@@ -956,30 +927,66 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
     );
   }
 
-  Future<void> _openAiSheet() async {
-    await showModalBottomSheet<void>(
+  Future<void> _openAiSheet({LessonBlock? question}) async {
+    final conversation = question == null
+        ? _mobileConversation
+        : KaiweAiConversation();
+    await showGeneralDialog<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) => AnimatedPadding(
-        duration: const Duration(milliseconds: 180),
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
-        ),
-        child: FractionallySizedBox(
-          heightFactor: .92,
-          child: SafeArea(
-            top: false,
-            child: AskKaiweAiBar.panel(
-              hintText: 'Ask for a hint...',
-              emptyText:
-                  'Stuck or curious? Ask Fyre for a hint, a simpler explanation, or another example from this lesson.',
-              onSubmitted: _askKaiweAi,
-              onClose: () => Navigator.of(sheetContext).pop(),
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: Colors.black.withValues(alpha: .35),
+      pageBuilder: (sheetContext, _, _) => Stack(
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                child: const SizedBox.expand(),
+              ),
             ),
           ),
-        ),
+          SafeArea(
+            child: AnimatedPadding(
+              duration: const Duration(milliseconds: 180),
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+              ),
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                heightFactor: 1,
+                child: FractionallySizedBox(
+                  heightFactor: .92,
+                  widthFactor: 1,
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 680),
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: AskKaiweAiBar.panel(
+                          conversation: conversation,
+                          hintText: 'Ask for a hint...',
+                          emptyText: question == null
+                              ? 'Ask for a simpler explanation or another example.'
+                              : 'Ask for help thinking through this question.',
+                          onSubmitted: (message, token, progress) =>
+                              _askKaiweAi(
+                                message,
+                                token,
+                                progress,
+                                question: question,
+                              ),
+                          onClose: () => Navigator.of(sheetContext).pop(),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1014,14 +1021,92 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
     _returnToLessonTop();
   }
 
-  Future<void> _completeAndAdvance() async {
-    if (!widget.viewModel.selectedLessonReadyToAdvance) return;
-    await widget.viewModel.advanceSelectedLesson();
-    if (!mounted) return;
+  void _changeStage(LessonStage stage) {
+    widget.viewModel.showLessonStage(stage);
     _returnToLessonTop();
-    if (!(MediaQuery.maybeOf(context)?.disableAnimations ?? false)) {
-      _confettiController.forward(from: 0);
+  }
+
+  void _advanceStage() {
+    widget.viewModel.advanceLessonStage();
+    _returnToLessonTop();
+  }
+
+  void _checkMastery() {
+    if (!mounted || _openingMastery) return;
+    final model = widget.viewModel;
+    if (model.selectedStage != LessonStage.quiz ||
+        !model.selectedLessonReadyToAdvance ||
+        !_celebratedLessons.add(model.selectedLesson.id)) {
+      return;
     }
+    _openingMastery = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _showMastery();
+    });
+  }
+
+  Future<void> _showMastery() async {
+    final model = widget.viewModel;
+    final nextIndex = model.selectedLessonIndex + 1;
+    final lessons = model.package.course.lessons;
+    final next = nextIndex < lessons.length ? lessons[nextIndex] : null;
+    final start = showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: Text(next == null ? 'Course complete' : 'Unlocked'),
+          content: Text(
+            next == null
+                ? model.package.course.title
+                : 'Module ${nextIndex + 1} · ${next.title}',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(next == null ? 'Back to course' : 'Start'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!MediaQuery.disableAnimationsOf(context)) _showConfetti();
+    final accepted = await start;
+    _openingMastery = false;
+    if (!mounted || accepted != true) return;
+    if (next == null) {
+      Navigator.of(context).pop();
+    } else {
+      await _selectLesson(nextIndex);
+      if (mounted) _changeStage(LessonStage.notes);
+    }
+  }
+
+  void _showConfetti() {
+    _removeConfetti();
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final random = math.Random();
+    final particles = List.generate(100, (_) => _ConfettiParticle(random));
+    _confettiOverlay = OverlayEntry(
+      builder: (_) => Positioned.fill(
+        child: IgnorePointer(
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: _KaiweConfettiPainter(_confettiController, particles),
+            ),
+          ),
+        ),
+      ),
+    );
+    overlay.insert(_confettiOverlay!);
+    _confettiController.forward(from: 0).whenComplete(_removeConfetti);
+  }
+
+  void _removeConfetti() {
+    _confettiOverlay?.remove();
+    _confettiOverlay?.dispose();
+    _confettiOverlay = null;
   }
 
   void _returnToLessonTop() {
@@ -1043,11 +1128,29 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
   Future<InferenceResponse> _askKaiweAi(
     String instruction,
     InferenceCancellationToken cancellationToken,
-    ValueChanged<InferenceProgress> onProgress,
-  ) {
+    ValueChanged<InferenceProgress> onProgress, {
+    LessonBlock? question,
+  }) {
     widget.viewModel.recordKaiweAiInteraction();
     final services = KaiweScope.of(context);
     final viewModel = widget.viewModel;
+    if (question != null) {
+      return services.router.completeWithProgress(
+        InferenceRequest(
+          systemPrompt: PromptTemplates.quizHelp,
+          purpose: 'student_tutor',
+          maxOutputTokens: 480,
+          cancellationToken: cancellationToken,
+          prompt: instruction,
+          context: {
+            'question':
+                question.question?.question ?? question.prompt ?? question.text,
+            if (question.question case final choice?) 'options': choice.options,
+          },
+        ),
+        onProgress,
+      );
+    }
     final lesson = viewModel.selectedLesson;
     return services.router.completeWithProgress(
       InferenceRequest(
@@ -1077,67 +1180,78 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
   }
 }
 
-class _KaiweConfettiPainter extends CustomPainter {
-  const _KaiweConfettiPainter({required this.progress});
-
-  final double progress;
+class _ConfettiParticle {
+  _ConfettiParticle(math.Random random)
+    : x = random.nextDouble(),
+      startY = random.nextDouble() - 1,
+      radius = 5 + random.nextInt(11),
+      phase = random.nextDouble() * 100 + 11,
+      color = _colors[random.nextInt(_colors.length)],
+      initialTilt = random.nextInt(15) - 5,
+      tiltIncrement = random.nextDouble() * .07 + .05;
 
   static const _colors = [
-    KaiweColors.yellowBright,
-    KaiweColors.deepGreen,
-    KaiweColors.blue,
-    KaiweColors.projectPurple,
-    KaiweColors.red,
-    KaiweColors.projectOchre,
+    Color(0xff1e90ff),
+    Color(0xff6b8e23),
+    Color(0xffffd700),
+    Color(0xffffc0cb),
+    Color(0xff6a5acd),
+    Color(0xffadd8e6),
+    Color(0xffffd700),
+    Color(0xffee82ee),
+    Color(0xff98fb98),
+    Color(0xff4682b4),
+    Color(0xfff4a460),
+    Color(0xffd2691e),
+    Color(0xffdc143c),
   ];
+
+  final double x, startY, phase, tiltIncrement;
+  final int radius, initialTilt;
+  final Color color;
+}
+
+class _KaiweConfettiPainter extends CustomPainter {
+  _KaiweConfettiPainter(this.animation, this.particles)
+    : super(repaint: animation);
+
+  final Animation<double> animation;
+  final List<_ConfettiParticle> particles;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (progress <= 0 || progress >= 1) return;
-    final paint = Paint();
-
-    for (var index = 0; index < 112; index++) {
-      final delay = (index % 14) * .012;
-      final localProgress = ((progress - delay) / (1 - delay))
-          .clamp(0.0, 1.0)
-          .toDouble();
-      if (localProgress <= 0 || localProgress >= 1) continue;
-
-      final lane = ((index * 37) % 113) / 112;
-      final drift = math.sin(localProgress * math.pi * 4 + index) * 24;
-      final x = size.width * lane + drift;
-      final fall = Curves.easeInCubic.transform(localProgress);
-      final y = -28 + (size.height + 84) * fall;
-      final opacity = math
-          .sin(math.pi * localProgress)
-          .clamp(0.0, 1.0)
-          .toDouble();
-      final width = 5.0 + (index % 4) * 1.6;
-      final height = 9.0 + (index % 5) * 1.8;
-
-      paint.color = _colors[index % _colors.length].withValues(alpha: opacity);
-      canvas.save();
-      canvas.translate(x, y);
-      canvas.rotate(localProgress * math.pi * 3 + (index % 7));
-      if (index % 4 == 0) {
-        canvas.drawCircle(Offset.zero, width * .58, paint);
-      } else {
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromCenter(center: Offset.zero, width: width, height: height),
-            const Radius.circular(2),
-          ),
-          paint,
-        );
-      }
-      canvas.restore();
+    if (size.isEmpty) return;
+    final frames = animation.value * 300;
+    final rainFrames = math.min(frames, 210);
+    final paint = Paint()..strokeCap = StrokeCap.butt;
+    for (var index = 0; index < particles.length; index++) {
+      final flake = particles[index];
+      final speed = (math.cos(flake.phase) + 3 + flake.radius / 2) / 2;
+      final drop = flake.startY * size.height + rainFrames * speed;
+      final y =
+          (drop > size.height ? drop % size.height : drop) +
+          (frames - rainFrames) * speed;
+      if (y < -20 || y > size.height + 20) continue;
+      final tilt = frames == 0
+          ? flake.initialTilt.toDouble()
+          : math.sin(frames * flake.tiltIncrement - index / 3) * 15;
+      final x = flake.x * size.width + tilt;
+      paint
+        ..color = flake.color.withValues(
+          alpha: ((1 - animation.value) * 10).clamp(0, 1),
+        )
+        ..strokeWidth = flake.radius / 2;
+      canvas.drawLine(
+        Offset(x + flake.radius / 3, y),
+        Offset(x, y + tilt + flake.radius / 5),
+        paint,
+      );
     }
   }
 
   @override
-  bool shouldRepaint(covariant _KaiweConfettiPainter oldDelegate) {
-    return oldDelegate.progress != progress;
-  }
+  bool shouldRepaint(covariant _KaiweConfettiPainter oldDelegate) =>
+      oldDelegate.particles != particles || oldDelegate.animation != animation;
 }
 
 StudioCourse _studentCourse(LearnPackage package) {
@@ -1199,22 +1313,30 @@ class _LessonRunnerSection extends StatelessWidget {
     required this.anchorKey,
     required this.viewModel,
     required this.onLessonSelected,
-    required this.onAdvance,
+    required this.onAdvanceStage,
+    required this.onStageChanged,
+    required this.onQuizHelp,
+    required this.summaryChat,
   });
 
   final GlobalKey anchorKey;
   final PlaygroundViewModel viewModel;
   final ValueChanged<int> onLessonSelected;
-  final VoidCallback onAdvance;
+  final VoidCallback onAdvanceStage;
+  final ValueChanged<LessonStage> onStageChanged;
+  final ValueChanged<LessonBlock> onQuizHelp;
+  final Widget summaryChat;
 
   @override
   Widget build(BuildContext context) {
     final phone = _isPhone(context);
     final lesson = viewModel.selectedLesson;
+    final stage = viewModel.selectedStage;
     final lessonBlocks = _visibleLessonBlocks(lesson);
-    final mastery = viewModel.lessonMasteryStatus(
-      viewModel.selectedLessonIndex,
-    );
+    final notes = [
+      for (final block in lessonBlocks)
+        if (!_isQuizBlock(block)) KaiweLessonContent(block: block),
+    ];
     return _StudentSection(
       anchorKey: anchorKey,
       title: 'Today',
@@ -1239,94 +1361,166 @@ class _LessonRunnerSection extends StatelessWidget {
                   style: KaiweLessonTypography.title,
                   inlineOnly: true,
                 ),
-                _LessonMasteryBanner(status: mastery),
-                for (final block in lessonBlocks) ...[
-                  _PlaygroundBlock(
-                    block: block,
-                    inlineFeedback: _showsInlineFeedback(viewModel, block)
-                        ? viewModel.feedback
-                        : null,
-                    working: viewModel.working,
-                    complete: viewModel.isBlockComplete(block),
-                    correct: viewModel.isBlockCorrect(block),
-                    multiSelect: viewModel.isMultiSelectQuestion(block),
-                    selectedChoiceIndexes: viewModel.selectedChoiceIndexes(
-                      block,
-                    ),
-                    recordingAudio: viewModel.isRecordingAudio(block),
-                    capturingMedia: viewModel.isCapturingMedia(block),
-                    onChoice: (index) {
-                      if (viewModel.isMultiSelectQuestion(block)) {
-                        viewModel.toggleMultipleChoiceSelection(block, index);
-                      } else {
-                        viewModel.answerMultipleChoice(block, index);
-                      }
-                    },
-                    onChoiceSubmit: () => viewModel.submitMultipleChoice(block),
-                    onText: (answer) => viewModel.answerText(block, answer),
-                    onAudio: () => viewModel.answerAudio(block),
-                    onImage: () => viewModel.answerImage(block),
-                  ),
-                  if (viewModel.feedbackBlockId == block.id &&
-                      !_showsInlineFeedback(viewModel, block) &&
-                      (viewModel.feedback != null ||
-                          viewModel.feedbackStatus != null))
-                    KeyedSubtree(
-                      key: ValueKey('playground-feedback:${block.id}'),
-                      child: _TutorFeedback(
-                        message: viewModel.feedback,
-                        route: viewModel.feedbackRoute,
-                        status: viewModel.feedbackStatus,
-                        needsCloud: viewModel.feedbackNeedsCloud,
-                        onRetry: viewModel.retryFeedback,
-                        onStop: viewModel.evaluating
-                            ? viewModel.stopEvaluation
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final (value, label) in const [
+                      (LessonStage.notes, 'Notes'),
+                      (LessonStage.summary, 'Summary'),
+                      (LessonStage.quiz, 'Quiz'),
+                    ])
+                      ChoiceChip(
+                        label: Text(label),
+                        selected: value == stage,
+                        onSelected: value.index <= viewModel.reachedStage.index
+                            ? (_) => onStageChanged(value)
                             : null,
                       ),
-                    ),
-                ],
-                if (viewModel.working && viewModel.feedbackBlockId == null) ...[
-                  const LinearProgressIndicator(),
-                ],
-                if (viewModel.feedback != null &&
-                    viewModel.feedbackBlockId == null) ...[
-                  _TutorFeedback(message: viewModel.feedback!),
-                ],
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  alignment: WrapAlignment.end,
-                  children: [
-                    KaiweActionButton(
-                      label: mastery.understood ? 'Understood' : 'I understand',
-                      enabled: !mastery.understood,
-                      onTap: viewModel.markSelectedLessonUnderstood,
-                    ),
-                    FilledButton.icon(
-                      style: phone
-                          ? FilledButton.styleFrom(
-                              minimumSize: const Size(0, 44),
-                            )
-                          : null,
-                      onPressed: viewModel.selectedLessonReadyToAdvance
-                          ? onAdvance
-                          : null,
-                      icon: const Icon(Icons.arrow_forward),
-                      label: Text(
-                        viewModel.selectedLessonIndex ==
-                                viewModel.package.course.lessons.length - 1
-                            ? 'Finish course'
-                            : 'Next module',
-                      ),
-                    ),
                   ],
                 ),
+                if (stage == LessonStage.notes) ...notes,
+                if (stage != LessonStage.notes && notes.isNotEmpty)
+                  ExpansionTile(
+                    key: ValueKey((lesson.id, stage)),
+                    title: const Text('Notes'),
+                    childrenPadding: const EdgeInsets.only(bottom: 16),
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: KaiweLessonTypography.gap,
+                        children: notes,
+                      ),
+                    ],
+                  ),
+                if (stage == LessonStage.summary) ...[
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: KaiweColors.greenSoft,
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: KaiweCourseText(
+                      _lessonSummary(lesson, lessonBlocks),
+                    ),
+                  ),
+                  const Text(
+                    'Do you have a question?',
+                    style: KaiweLessonTypography.title,
+                  ),
+                  summaryChat,
+                ],
+                if (stage == LessonStage.quiz) ...[
+                  for (final block in lessonBlocks.where(_isQuizBlock)) ...[
+                    _PlaygroundBlock(
+                      key: ValueKey((lesson.id, block.id)),
+                      block: block,
+                      onQuizHelp: () => onQuizHelp(block),
+                      inlineFeedback: _showsInlineFeedback(viewModel, block)
+                          ? viewModel.feedback
+                          : null,
+                      working: viewModel.working,
+                      complete: viewModel.isBlockComplete(block),
+                      correct: viewModel.isBlockCorrect(block),
+                      multiSelect: viewModel.isMultiSelectQuestion(block),
+                      selectedChoiceIndexes: viewModel.selectedChoiceIndexes(
+                        block,
+                      ),
+                      recordingAudio: viewModel.isRecordingAudio(block),
+                      capturingMedia: viewModel.isCapturingMedia(block),
+                      onChoice: (index) {
+                        if (viewModel.isMultiSelectQuestion(block)) {
+                          viewModel.toggleMultipleChoiceSelection(block, index);
+                        } else {
+                          viewModel.answerMultipleChoice(block, index);
+                        }
+                      },
+                      onChoiceSubmit: () =>
+                          viewModel.submitMultipleChoice(block),
+                      onText: (answer) => viewModel.answerText(block, answer),
+                      onAudio: () => viewModel.answerAudio(block),
+                      onImage: () => viewModel.answerImage(block),
+                    ),
+                    if (viewModel.feedbackBlockId == block.id &&
+                        !_showsInlineFeedback(viewModel, block) &&
+                        (viewModel.feedback != null ||
+                            viewModel.feedbackStatus != null))
+                      KeyedSubtree(
+                        key: ValueKey('playground-feedback:${block.id}'),
+                        child: _TutorFeedback(
+                          message: viewModel.feedback,
+                          route: viewModel.feedbackRoute,
+                          status: viewModel.feedbackStatus,
+                          needsCloud: viewModel.feedbackNeedsCloud,
+                          onRetry: viewModel.retryFeedback,
+                          onStop: viewModel.evaluating
+                              ? viewModel.stopEvaluation
+                              : null,
+                        ),
+                      ),
+                  ],
+                  if (viewModel.working &&
+                      viewModel.feedbackBlockId == null) ...[
+                    const LinearProgressIndicator(),
+                  ],
+                  if (viewModel.feedback != null &&
+                      viewModel.feedbackBlockId == null) ...[
+                    _TutorFeedback(message: viewModel.feedback!),
+                  ],
+                ],
               ],
             ),
           ),
+          if (stage != LessonStage.quiz)
+            Padding(
+              padding: const EdgeInsets.only(top: 18),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: KaiweActionButton(
+                  label: 'I understand',
+                  enabled: true,
+                  onTap: onAdvanceStage,
+                ),
+              ),
+            ),
         ],
       ),
     );
+  }
+
+  bool _isQuizBlock(LessonBlock block) => switch (block.type) {
+    LessonBlockType.multipleChoice ||
+    LessonBlockType.textInput ||
+    LessonBlockType.audioResponse ||
+    LessonBlockType.imageResponse => true,
+    _ => false,
+  };
+
+  String _lessonSummary(LessonDraft lesson, List<LessonBlock> blocks) {
+    final summary = lesson.summary?.trim();
+    if (summary != null && summary.isNotEmpty) return summary;
+    final headings = [
+      for (final block in blocks)
+        if (_isHeadingBlock(block.type)) block.title ?? block.text ?? '',
+    ].where((text) => text.trim().isNotEmpty);
+    final bullets = [
+      for (final block in blocks)
+        if (block.type == LessonBlockType.highlight)
+          block.text ?? block.title ?? '',
+      if (headings.isNotEmpty) headings.join(' · '),
+      for (final block in blocks)
+        if (block.type == LessonBlockType.definitions)
+          for (final entry in block.items.entries)
+            '**${entry.key}** — ${entry.value}',
+    ].where((text) => text.trim().isNotEmpty).take(5).toList();
+    if (bullets.isEmpty) {
+      final paragraph = blocks
+          .where((block) => block.type == LessonBlockType.paragraph)
+          .map((block) => block.text?.trim() ?? '')
+          .where((text) => text.isNotEmpty)
+          .firstOrNull;
+      return paragraph ?? lesson.title;
+    }
+    return bullets.map((text) => '- $text').join('\n');
   }
 
   List<LessonBlock> _visibleLessonBlocks(LessonDraft lesson) {
@@ -1344,49 +1538,6 @@ class _LessonRunnerSection extends StatelessWidget {
     return type == LessonBlockType.heading ||
         type == LessonBlockType.heading2 ||
         type == LessonBlockType.heading3;
-  }
-}
-
-class _LessonMasteryBanner extends StatelessWidget {
-  const _LessonMasteryBanner({required this.status});
-
-  final PlaygroundLessonMasteryStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    final message = status.readyToAdvance
-        ? 'Mastery reached. You can move to the next module.'
-        : status.masteryReached
-        ? 'Checks passed. Mark that you understand before moving on.'
-        : status.totalChecks == 0
-        ? 'Read the lesson, then mark that you understand.'
-        : 'Complete the checks with enough correct answers to unlock the next module.';
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: KaiweColors.greenSoft,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            status.readyToAdvance ? Icons.check_circle : Icons.lock_clock,
-            color: KaiweColors.deepGreen,
-            size: 20,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              message,
-              style: KaiweLessonTypography.secondary.copyWith(
-                color: KaiweColors.deepGreen,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }
 
@@ -1519,7 +1670,9 @@ class _LearningChip extends StatelessWidget {
 
 class _PlaygroundBlock extends StatefulWidget {
   const _PlaygroundBlock({
+    super.key,
     required this.block,
+    required this.onQuizHelp,
     required this.working,
     required this.complete,
     required this.correct,
@@ -1536,6 +1689,7 @@ class _PlaygroundBlock extends StatefulWidget {
   });
 
   final LessonBlock block;
+  final VoidCallback onQuizHelp;
   final bool working;
   final bool complete;
   final bool? correct;
@@ -1555,6 +1709,7 @@ class _PlaygroundBlock extends StatefulWidget {
 }
 
 class _PlaygroundBlockState extends State<_PlaygroundBlock> {
+  bool _showHint = false;
   final TextEditingController controller = TextEditingController();
 
   @override
@@ -1566,7 +1721,7 @@ class _PlaygroundBlockState extends State<_PlaygroundBlock> {
   @override
   Widget build(BuildContext context) {
     final block = widget.block;
-    return switch (block.type) {
+    final response = switch (block.type) {
       LessonBlockType.heading ||
       LessonBlockType.heading2 ||
       LessonBlockType.heading3 ||
@@ -1624,6 +1779,39 @@ class _PlaygroundBlockState extends State<_PlaygroundBlock> {
         onTap: widget.onImage,
       ),
     };
+    final authoredHint = block.question?.hint.trim() ?? '';
+    final hint = authoredHint.isNotEmpty
+        ? authoredHint
+        : switch (block.type) {
+            LessonBlockType.multipleChoice =>
+              'Think about what the question is asking, then compare each option with the notes.',
+            LessonBlockType.imageResponse =>
+              'Look for an example that shows the idea clearly. Check that the important details are visible.',
+            _ =>
+              'Pick one idea from the notes and use your own words to connect it to the question.',
+          };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        response,
+        Wrap(
+          spacing: 8,
+          children: [
+            FilterChip(
+              label: const Text('Hint'),
+              selected: _showHint,
+              onSelected: (value) => setState(() => _showHint = value),
+            ),
+            ActionChip(
+              label: const Text('Ask Fyre'),
+              onPressed: widget.onQuizHelp,
+            ),
+          ],
+        ),
+        if (_showHint) KaiweCourseText(hint),
+      ],
+    );
   }
 }
 
@@ -2266,7 +2454,9 @@ class _ContinueCard extends StatelessWidget {
     final finished = current < 0;
     final index = finished ? lessons.length - 1 : current;
     final status = viewModel.lessonMasteryStatus(index);
-    final started = status.completedChecks > 0;
+    final started =
+        status.completedChecks > 0 ||
+        viewModel.lessonStage(index) != LessonStage.notes;
     final eyebrow = finished
         ? 'Course complete'
         : '${started ? 'Continue' : 'Up next'} · Module ${index + 1} of ${lessons.length}';

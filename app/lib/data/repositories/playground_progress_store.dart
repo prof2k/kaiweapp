@@ -41,6 +41,8 @@ class PlaygroundLessonProgress {
     Map<String, bool> blockCorrectness = const {},
     Map<String, int> blockAttemptCounts = const {},
     this.aiHelpInteractions = 0,
+    this.stage,
+    this.reachedStage,
     this.updatedAt,
   }) : completedBlockIds = Set.unmodifiable(completedBlockIds),
        waivedBlockIds = Set.unmodifiable(waivedBlockIds),
@@ -52,6 +54,8 @@ class PlaygroundLessonProgress {
   final Map<String, bool> blockCorrectness;
   final Map<String, int> blockAttemptCounts;
   final int aiHelpInteractions;
+  final String? stage;
+  final String? reachedStage;
   final DateTime? updatedAt;
 
   factory PlaygroundLessonProgress.fromJson(Map<String, dynamic> json) {
@@ -75,6 +79,8 @@ class PlaygroundLessonProgress {
       }
     }
     return PlaygroundLessonProgress(
+      stage: json['stage'] as String?,
+      reachedStage: json['reachedStage'] as String?,
       completedBlockIds: _stringSet(json['completedBlockIds']),
       waivedBlockIds: _stringSet(json['waivedBlockIds']),
       blockCorrectness: correctness,
@@ -101,6 +107,8 @@ class PlaygroundLessonProgress {
     );
     return {
       'completedBlockIds': completed,
+      if (stage != null) 'stage': stage,
+      if (reachedStage != null) 'reachedStage': reachedStage,
       if (waived.isNotEmpty) 'waivedBlockIds': waived,
       'blockCorrectness': correctness,
       if (attempts.isNotEmpty) 'blockAttemptCounts': attempts,

@@ -16,6 +16,29 @@ import 'package:kaiwe/playground/view_models/playground_view_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('restores the current stage and furthest reached stage', () async {
+    SharedPreferences.setMockInitialValues({});
+    final package = buildSampleFractionsPackage();
+    final service = TutorService(router: const InferenceRouter(clients: []));
+    final original = PlaygroundViewModel(
+      package: package,
+      tutorService: service,
+    );
+    await original.advanceLessonStage();
+    await original.advanceLessonStage();
+    await original.showLessonStage(LessonStage.notes);
+
+    final restored = PlaygroundViewModel(
+      package: package,
+      tutorService: service,
+    );
+    await restored.restoreProgress();
+    expect(restored.selectedStage, LessonStage.notes);
+    expect(restored.reachedStage, LessonStage.quiz);
+    await restored.showLessonStage(LessonStage.quiz);
+    expect(restored.selectedStage, LessonStage.quiz);
+  });
+
   test('multiple-choice checks complete locally without inference', () async {
     SharedPreferences.setMockInitialValues({});
     final source = buildSampleFractionsPackage();

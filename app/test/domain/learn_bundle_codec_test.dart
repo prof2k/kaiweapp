@@ -11,6 +11,27 @@ import 'package:kaiwe/domain/services/learn_codec.dart';
 import 'package:kaiwe/domain/services/learn_validator.dart';
 
 void main() {
+  test('lesson summary survives .learn normalization and round-trips', () {
+    const codec = LearnBundleCodec();
+    final package = buildSampleFractionsPackage();
+    final lessons = package.course.lessons;
+    const summary =
+        '- Name equal parts.\n- Identify halves.\n- Identify quarters.';
+    final updated = package.copyWith(
+      course: package.course.copyWith(
+        lessons: [
+          lessons.first.copyWith(summary: summary),
+          ...lessons.skip(1),
+        ],
+      ),
+    );
+    final bytes = codec.encode(updated);
+    final decoded = codec.decode(bytes);
+    expect(decoded.course.lessons.first.summary, summary);
+    expect(decoded.course.lessons.last.summary, isNull);
+    expect(codec.encode(decoded), bytes);
+  });
+
   test('LearnBundleCodec exports and imports .learn zip', () {
     const codec = LearnBundleCodec();
     final package = buildSampleFractionsPackage();

@@ -7,6 +7,7 @@ import 'package:kaiwe/ai/inference/apple_inference_client.dart';
 import 'package:kaiwe/ai/inference/inference_client.dart';
 import 'package:kaiwe/ai/inference/inference_router.dart';
 import 'package:kaiwe/app/kaiwe_services.dart';
+import 'package:kaiwe/ai/prompts/prompt_templates.dart';
 import 'package:kaiwe/data/services/student_media_capture_service.dart';
 import 'package:kaiwe/domain/models/course_draft.dart';
 import 'package:kaiwe/domain/models/learn_package.dart';
@@ -51,12 +52,21 @@ void main() {
             type: LessonBlockType.paragraph,
             text: '## Teaching Sequence\n\n- **Divide** into equal parts.',
           ),
+          LessonBlock(
+            id: 'takeaway',
+            type: LessonBlockType.highlight,
+            text: 'Look for equal parts.',
+          ),
           block,
         ],
       ),
+      LessonDraft(id: 'next-lesson', title: 'Equivalent fractions', blocks: []),
     ]);
+    final client = _FirebaseTestClient(
+      route: InferenceRoute.appleFoundationModels,
+    );
     final services = KaiweServices(
-      inferenceRouter: const InferenceRouter(clients: []),
+      inferenceRouter: InferenceRouter(clients: [client]),
     );
     final viewModel = PlaygroundViewModel(
       package: package,
@@ -81,6 +91,34 @@ void main() {
     );
     expect(find.text('Teaching Sequence'), findsOneWidget);
     expect(find.text('Divide into equal parts.'), findsOneWidget);
+    expect(wrongChoice, findsNothing);
+    await _understand(tester);
+    expect(find.text('Do you have a question?'), findsOneWidget);
+    expect(find.text('Look for equal parts.'), findsOneWidget);
+    expect(find.text('Teaching Sequence'), findsNothing);
+    await _tapVisible(tester, find.widgetWithText(ExpansionTile, 'Notes'));
+    expect(find.text('Teaching Sequence'), findsOneWidget);
+    expect(wrongChoice, findsNothing);
+    await _understand(tester);
+    expect(find.text('Think about equal parts.'), findsNothing);
+    await _tapVisible(tester, find.text('Hint'));
+    expect(find.text('Think about equal parts.'), findsOneWidget);
+    await _tapVisible(tester, find.text('Ask Fyre'));
+    await tester.pump(const Duration(milliseconds: 400));
+    final composer = find
+        .widgetWithText(TextField, 'Ask for a hint...')
+        .hitTestable();
+    await tester.enterText(composer.last, 'What should I think about?');
+    await tester.tap(find.byIcon(Icons.arrow_upward).hitTestable().last);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(client.lastRequest?.systemPrompt, PromptTemplates.quizHelp);
+    expect(
+      client.lastRequest?.context.keys,
+      containsAll(['question', 'options']),
+    );
+    expect(client.lastRequest?.context.keys, isNot(contains('correctIndex')));
+    await tester.tap(find.byTooltip('Close Fyre').hitTestable().last);
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('What does a fraction describe?'), findsOneWidget);
     expect(
       find.descendant(of: wrongChoice, matching: find.text('Whole → complete')),
@@ -104,6 +142,19 @@ void main() {
       find.descendant(of: wrongChoice, matching: find.byIcon(Icons.close)),
       findsOneWidget,
     );
+    expect(find.text('Unlocked'), findsNothing);
+    final correctChoice = find.byKey(
+      const ValueKey('playground-choice:fraction-check:1'),
+    );
+    await _tapVisible(tester, correctChoice);
+    expect(find.text('Unlocked'), findsOneWidget);
+    expect(find.text('Module 2 · Equivalent fractions'), findsOneWidget);
+    expect(viewModel.isLessonUnlocked(1), isTrue);
+    await tester.tap(find.text('Start'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 650));
+    expect(viewModel.selectedLessonIndex, 1);
+    expect(viewModel.selectedStage, LessonStage.notes);
   });
 
   testWidgets('multi-select choices toggle and submit as one set', (
@@ -150,6 +201,10 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 100));
 
+    await viewModel.advanceLessonStage();
+    await viewModel.advanceLessonStage();
+    await tester.pump();
+
     final firstChoice = find.byKey(
       const ValueKey('playground-choice:multi-check:0'),
     );
@@ -180,6 +235,8 @@ void main() {
     expect(viewModel.isBlockCorrect(block), isTrue);
     expect(viewModel.isBlockComplete(block), isTrue);
     expect(client.requestCount, 0);
+    await tester.pump();
+    expect(find.text('Course complete'), findsOneWidget);
   });
 
   testWidgets(
@@ -323,6 +380,10 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 100));
 
+      await viewModel.advanceLessonStage();
+      await viewModel.advanceLessonStage();
+      await tester.pump();
+
       final audioAction = find.byKey(
         const ValueKey('playground-audio:audio-check'),
       );
@@ -406,6 +467,20 @@ void main() {
     expect(viewModel.selectedLessonIndex, 1);
   });
 }
+
+Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
+  await Scrollable.ensureVisible(tester.element(finder), alignment: .5);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 650));
+  await tester.pump();
+  await tester.tap(finder);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 650));
+  await tester.pump();
+}
+
+Future<void> _understand(WidgetTester tester) =>
+    _tapVisible(tester, find.text('I understand'));
 
 LearnPackage _packageWithLessons(List<LessonDraft> lessons) {
   final source = buildSampleFractionsPackage();
@@ -506,4 +581,3 @@ class _WidgetMediaCaptureService implements StudentMediaCaptureService {
   @override
   Future<void> dispose() async {}
 }
-

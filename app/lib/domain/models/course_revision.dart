@@ -172,6 +172,7 @@ class CourseRevision {
           LessonDraft(
             id: lesson.id,
             title: lesson.title,
+            summary: lesson.summary,
             blocks: List.unmodifiable([
               for (final block in lesson.blocks) _copyBlock(block),
             ]),

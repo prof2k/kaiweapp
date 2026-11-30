@@ -81,14 +81,45 @@ void main() {
       expect(find.text('Today').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      for (final label in ['I understand', 'Next module']) {
+      for (final label in [
+        'I understand',
+        'I understand',
+        'Start',
+        'I understand',
+        'I understand',
+      ]) {
         final action = find.text(label);
         await Scrollable.ensureVisible(tester.element(action), alignment: .5);
-        await tester.pumpAndSettle();
-        expect(action.hitTestable(), findsOneWidget);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 650));
+        await tester.pump();
+        await Scrollable.ensureVisible(tester.element(action), alignment: .45);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 450));
+        await tester.pump();
+        expect(
+          action.hitTestable(),
+          findsOneWidget,
+          reason: '$label at ${tester.getRect(action)}',
+        );
         await tester.tap(action);
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 650));
+        await tester.pump();
       }
+
+      final lessonScroll = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
+      lessonScroll.jumpTo(0);
+      await tester.pumpAndSettle();
+      final lessonHeaderHeight = tester.getSize(hero).height;
+      lessonScroll.jumpTo(16);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(hero).height, lessThan(lessonHeaderHeight));
+      lessonScroll.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(hero).height, lessonHeaderHeight);
 
       if (size.width == 360) {
         final moduleRail = find.byWidgetPredicate(
@@ -100,6 +131,8 @@ void main() {
           matching: find.byType(Scrollable),
         );
         final position = tester.state<ScrollableState>(scrollable).position;
+        await tester.ensureVisible(moduleRail);
+        await tester.pumpAndSettle();
         await tester.drag(moduleRail, const Offset(-220, 0));
         await tester.pumpAndSettle();
         expect(position.pixels, greaterThan(0));
@@ -128,7 +161,7 @@ void main() {
       expect(check.hitTestable(), findsOneWidget);
       expect(tester.getSize(check).height, greaterThanOrEqualTo(44));
 
-      await tester.tap(find.text('Ask Fyre'));
+      await tester.tap(find.byTooltip('Ask Fyre'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byTooltip('Close Fyre'), findsOneWidget);
@@ -147,11 +180,22 @@ void main() {
         lessThanOrEqualTo(size.height - 300),
       );
       expect(tester.takeException(), isNull);
+      if (size.width == 390) {
+        await tester.enterText(composer, 'Can you explain the example?');
+        await tester.tap(find.byIcon(Icons.arrow_upward));
+        await tester.pump(const Duration(milliseconds: 250));
+      }
       keyboard.value = 0;
       await tester.tap(find.byTooltip('Close Fyre'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byTooltip('Close Fyre'), findsNothing);
+      if (size.width == 390) {
+        await tester.tap(find.byTooltip('Ask Fyre'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Can you explain the example?'), findsOneWidget);
+      }
       expect(tester.takeException(), isNull);
     });
   }

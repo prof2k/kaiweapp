@@ -218,17 +218,25 @@ class LessonDraft {
     required this.id,
     required this.title,
     required this.blocks,
+    this.summary,
   });
 
   final String id;
   final String title;
   final List<LessonBlock> blocks;
+  final String? summary;
 
-  LessonDraft copyWith({String? id, String? title, List<LessonBlock>? blocks}) {
+  LessonDraft copyWith({
+    String? id,
+    String? title,
+    List<LessonBlock>? blocks,
+    String? summary,
+  }) {
     return LessonDraft(
       id: id ?? this.id,
       title: title ?? this.title,
       blocks: blocks ?? this.blocks,
+      summary: summary ?? this.summary,
     );
   }
 
@@ -237,6 +245,7 @@ class LessonDraft {
     return LessonDraft(
       id: json['id'] as String,
       title: json['title'] as String,
+      summary: json['summary'] as String?,
       blocks: (blockItems ?? _blocksFromContent(json['content']))
           .map((item) => LessonBlock.fromJson(item as Map<String, dynamic>))
           .toList(),
@@ -270,7 +279,12 @@ class LessonDraft {
   }
 
   Map<String, dynamic> toJson() {
-    return {'id': id, 'title': title, 'content': _contentFromBlocks(blocks)};
+    return {
+      'id': id,
+      'title': title,
+      if (summary != null) 'summary': summary,
+      'content': _contentFromBlocks(blocks),
+    };
   }
 
   static List<Map<String, dynamic>> _contentFromBlocks(
