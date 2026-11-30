@@ -108,7 +108,7 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
               Icon(
                 Icons.auto_awesome,
                 size: 21,
-                color: KaiweColors.projectPurple,
+                color: KaiweColors.ink,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -186,7 +186,7 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
               Icon(
                 Icons.auto_awesome,
                 size: 25,
-                color: KaiweColors.projectPurple,
+                color: KaiweColors.ink,
               ),
               const SizedBox(width: 10),
               const Text(
@@ -801,7 +801,7 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
                     const Icon(
                       Icons.auto_awesome,
                       size: 17,
-                      color: KaiweColors.projectPurple,
+                      color: KaiweColors.ink,
                     ),
                     const SizedBox(width: 8),
                     const Expanded(

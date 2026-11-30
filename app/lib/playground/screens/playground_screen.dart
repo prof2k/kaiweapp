@@ -1368,7 +1368,9 @@ class _LessonRunnerSection extends StatelessWidget {
                       ),
                     ),
                 ],
-                if (viewModel.working) ...[const LinearProgressIndicator()],
+                if (viewModel.working && viewModel.feedbackBlockId == null) ...[
+                  const LinearProgressIndicator(),
+                ],
                 if (viewModel.feedback != null &&
                     viewModel.feedbackBlockId == null) ...[
                   _TutorFeedback(message: viewModel.feedback!),
@@ -2146,7 +2148,7 @@ class _TutorFeedback extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.auto_awesome, size: 22, color: KaiweColors.projectPurple),
+          Icon(Icons.auto_awesome, size: 22, color: KaiweColors.ink),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -2157,7 +2159,9 @@ class _TutorFeedback extends StatelessWidget {
                     feedback,
                     style: const TextStyle(height: 1.55),
                   ),
-                if (status case final detail? when detail.isNotEmpty)
+                if (onStop != null && (message?.trim().isEmpty ?? true))
+                  _CheckingIndicator(label: status ?? 'Checking your answer')
+                else if (status case final detail? when detail.isNotEmpty)
                   Text(
                     detail,
                     style: const TextStyle(color: KaiweColors.mutedInk),
@@ -2194,5 +2198,88 @@ class _TutorFeedback extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Shown inside a question while Kaiwe AI checks the student's answer.
+class _CheckingIndicator extends StatefulWidget {
+  const _CheckingIndicator({required this.label});
+
+  final String label;
+
+  @override
+  State<_CheckingIndicator> createState() => _CheckingIndicatorState();
+}
+
+class _CheckingIndicatorState extends State<_CheckingIndicator>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = widget.label.replaceAll(RegExp(r'[.…]+$'), '');
+    return Semantics(
+      liveRegion: true,
+      label: label,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                label,
+                style: KaiweLessonTypography.body.copyWith(height: 1.4),
+              ),
+              const SizedBox(width: 6),
+              AnimatedBuilder(
+                animation: _controller,
+                builder: (context, _) => Row(
+                  children: [
+                    for (var i = 0; i < 3; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Opacity(
+                          opacity: _dotOpacity(_controller.value, i),
+                          child: Container(
+                            width: 5,
+                            height: 5,
+                            decoration: const BoxDecoration(
+                              color: KaiweColors.ink,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              minHeight: 3,
+              color: KaiweColors.ink,
+              backgroundColor: KaiweColors.ink.withValues(alpha: .08),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  double _dotOpacity(double t, int index) {
+    final phase = (t - index * .18) % 1;
+    return .25 + .75 * (phase < .5 ? phase * 2 : (1 - phase) * 2);
   }
 }

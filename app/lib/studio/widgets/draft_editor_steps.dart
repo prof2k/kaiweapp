@@ -1306,7 +1306,7 @@ class _GeneratingStarState extends State<_GeneratingStar>
       child: Icon(
         Icons.auto_awesome,
         size: widget.size,
-        color: KaiweColors.projectPurple,
+        color: KaiweColors.ink,
       ),
     );
   }
