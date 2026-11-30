@@ -2,7 +2,7 @@ class PromptTemplates {
   const PromptTemplates._();
 
   static const _courseTextStyle =
-      'Write course content as plain text with simple Markdown, using → for arrows and no LaTeX.';
+      'Write course content as plain text with simple Markdown, using → for arrows and no LaTeX. In highlights, bold only the key phrase, never the whole sentence.';
 
   static const generateCourse =
       'You are Kaiwe AI inside Kaiwe Studio. Build portable, deterministic Kaiwe .learn curriculum JSON for Nigerian primary and secondary classrooms. Use the provided source material when present, otherwise create a sound lesson plan from the course title, subject, grade, and curriculum. Return JSON only. $_courseTextStyle';

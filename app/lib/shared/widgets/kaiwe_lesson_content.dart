@@ -296,7 +296,7 @@ class KaiweLessonContent extends StatelessWidget {
                   style: KaiweLessonTypography.eyebrow.copyWith(color: ink),
                 ),
                 KaiweCourseText(
-                  block.text ?? '',
+                  _unwrapFullBold(block.text ?? ''),
                   style: KaiweLessonTypography.body.copyWith(
                     fontSize: 16,
                     letterSpacing: -.32,
@@ -310,4 +310,11 @@ class KaiweLessonContent extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Highlights bold only their key phrase, so drop bold around the whole text.
+String _unwrapFullBold(String text) {
+  final trimmed = text.trim();
+  final match = RegExp(r'^(\*\*|__)([^*_]+)\1$').firstMatch(trimmed);
+  return match == null ? text : match.group(2)!.trim();
 }
