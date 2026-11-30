@@ -993,9 +993,11 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                 alignment: Alignment.bottomCenter,
                 child: LayoutBuilder(
                   builder: (context, constraints) => ConstrainedBox(
+                    // The card hugs its conversation and grows up to the
+                    // space below the status bar.
                     constraints: BoxConstraints(
                       maxWidth: 680,
-                      minHeight: constraints.maxHeight * .6,
+                      maxHeight: constraints.maxHeight,
                     ),
                     child: Material(
                       type: MaterialType.transparency,

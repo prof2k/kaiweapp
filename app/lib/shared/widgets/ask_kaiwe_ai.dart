@@ -228,7 +228,9 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
       ),
       child: Column(
         mainAxisSize: widget.floating ? MainAxisSize.min : MainAxisSize.max,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        mainAxisAlignment: widget.floating
+            ? MainAxisAlignment.start
+            : MainAxisAlignment.spaceBetween,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
