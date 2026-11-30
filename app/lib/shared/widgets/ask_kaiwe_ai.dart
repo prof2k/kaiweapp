@@ -12,19 +12,13 @@ import '../../app/theme/kaiwe_colors.dart';
 import '../../domain/models/ai_edit.dart';
 import '../kaiwe_assets.dart';
 import 'inference_source_badge.dart';
+import 'kaiwe_course_text.dart';
 
 typedef KaiweAiTextSubmit =
     Future<InferenceResponse> Function(
       String instruction,
       InferenceCancellationToken cancellationToken,
     );
-typedef KaiweAiContextSubmit =
-    Future<KaiweAiEditResponse> Function(
-      String instruction,
-      String? audioPath,
-      InferenceCancellationToken cancellationToken,
-    );
-typedef KaiweAiActionApply = Future<void> Function(KaiweAiEditAction action);
 
 class AskKaiweAiBar extends StatefulWidget {
   const AskKaiweAiBar({
@@ -555,728 +549,578 @@ class _AskKaiweAiFailureBubble extends StatelessWidget {
   }
 }
 
-class KaiweAiEditPopup extends StatefulWidget {
-  const KaiweAiEditPopup({
-    required this.target,
-    required this.onSubmitted,
-    this.onApplyAction,
-    this.onClose,
-    this.emptyText =
-        'Ask for a rewrite, a clearer explanation, a stronger example, or feedback before changing anything.',
-    super.key,
-  }) : panel = false;
+typedef KaiweAiPanelSubmit =
+    Future<KaiweAiPanelReply> Function(
+      String instruction,
+      String? audioPath,
+      InferenceCancellationToken cancellationToken,
+      List<KaiweAiEditTurn> history,
+    );
 
-  const KaiweAiEditPopup.panel({
-    required this.target,
-    required this.onSubmitted,
-    this.onApplyAction,
-    this.onClose,
-    this.emptyText =
-        'Ask broad questions about this course, brainstorm improvements, or request course-level edits.',
-    super.key,
-  }) : panel = true;
+class KaiweAiPanelReply {
+  const KaiweAiPanelReply({
+    required this.response,
+    this.change,
+    this.proposalText,
+    this.onApply,
+  });
 
-  final KaiweAiEditTarget target;
-  final KaiweAiContextSubmit onSubmitted;
-  final KaiweAiActionApply? onApplyAction;
-  final VoidCallback? onClose;
-  final String emptyText;
-  final bool panel;
-
-  @override
-  State<KaiweAiEditPopup> createState() => _KaiweAiEditPopupState();
+  final KaiweAiEditResponse response;
+  final KaiweAiChange? change;
+  final String? proposalText;
+  final Future<KaiweAiChange> Function()? onApply;
 }
 
-class _KaiweAiEditPopupState extends State<KaiweAiEditPopup>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _glowController;
-  final _inputController = TextEditingController();
-  final _inputFocusNode = FocusNode();
-  final _keyboardFocusNode = FocusNode(skipTraversal: true);
-  final _scrollController = ScrollController();
+class KaiweAiChange {
+  const KaiweAiChange({
+    required this.summary,
+    required this.onShow,
+    required this.onUndo,
+    required this.onAccept,
+    this.before,
+    this.after,
+  });
+
+  final String summary;
+  final String? before;
+  final String? after;
+  final Future<void> Function() onShow;
+  final Future<void> Function() onUndo;
+  final VoidCallback onAccept;
+}
+
+class KaiweAiEditPanel extends StatefulWidget {
+  const KaiweAiEditPanel({
+    required this.target,
+    required this.onSubmitted,
+    required this.onClose,
+    this.onWholeLesson,
+    this.focusRequest = 0,
+    super.key,
+  });
+
+  final KaiweAiEditTarget target;
+  final KaiweAiPanelSubmit onSubmitted;
+  final VoidCallback onClose;
+  final VoidCallback? onWholeLesson;
+  final int focusRequest;
+
+  @override
+  State<KaiweAiEditPanel> createState() => _KaiweAiEditPanelState();
+}
+
+class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
+  final _input = TextEditingController();
+  final _focus = FocusNode();
+  final _scroll = ScrollController();
   final _recorder = AudioRecorder();
-  final List<KaiweAiEditMessage> _messages = [];
+  final _messages = <_EditPanelMessage>[];
+  InferenceCancellationToken? _token;
   bool _working = false;
-  InferenceCancellationToken? _requestToken;
+  bool _showThinking = false;
   bool _recording = false;
   String? _error;
-  String? _failedSubmitText;
-  String? _failedSubmitAudioPath;
-  KaiweAiEditAction? _failedAction;
+  Future<void> Function()? _retry;
 
   @override
   void initState() {
     super.initState();
-    _glowController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 4),
-    )..repeat(reverse: true);
-    _inputController.addListener(() => setState(() {}));
+    _focus.requestFocus();
+  }
+
+  @override
+  void didUpdateWidget(covariant KaiweAiEditPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.focusRequest != oldWidget.focusRequest) _focus.requestFocus();
   }
 
   @override
   void dispose() {
-    _requestToken?.cancel();
-    _glowController.dispose();
-    _inputController.dispose();
-    _inputFocusNode.dispose();
-    _keyboardFocusNode.dispose();
-    _scrollController.dispose();
-    _recorder.dispose();
+    _token?.cancel();
+    _input.dispose();
+    _focus.dispose();
+    _scroll.dispose();
+    unawaited(_recorder.dispose());
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final hasText = _inputController.text.trim().isNotEmpty;
-    final content = Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(widget.panel ? 34 : 28),
-        boxShadow: widget.panel
-            ? null
-            : const [
-                BoxShadow(
-                  color: Color(0x24000000),
-                  blurRadius: 30,
-                  offset: Offset(0, 18),
+    final targeted = widget.target.blockId != null;
+    final label = widget.target.label.replaceFirst(
+      RegExp(r'^\s*#{1,6}\s+'),
+      '',
+    );
+    return Material(
+      key: const ValueKey('kaiwe-ai-edit-dock'),
+      color: Colors.white,
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          border: Border(left: BorderSide(color: Color(0xFFE8E9E5))),
+        ),
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 8, 4),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.auto_awesome,
+                      size: 17,
+                      color: KaiweColors.projectPurple,
+                    ),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'Kaiwe AI',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Close Kaiwe AI',
+                      onPressed: widget.onClose,
+                      icon: const Icon(Icons.close, size: 18),
+                    ),
+                  ],
                 ),
-              ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildHeader(context),
-          AnimatedBuilder(
-            animation: _glowController,
-            builder: (context, _) {
-              return Container(
-                height: 4,
-                margin: const EdgeInsets.symmetric(horizontal: 22),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(999),
-                  image: DecorationImage(
-                    image: const AssetImage(KaiweAssets.aiGradient),
-                    fit: BoxFit.cover,
-                    alignment: Alignment(-1 + _glowController.value * 2, 0),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 16, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: InputChip(
+                    label: Text(
+                      targeted ? 'Editing: $label' : 'Whole lesson',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    deleteButtonTooltipMessage: 'Switch to whole lesson',
+                    onDeleted: _working ? null : widget.onWholeLesson,
+                    labelStyle: const TextStyle(fontSize: 12),
+                    side: BorderSide.none,
+                    backgroundColor: const Color(0xFFF1F0F5),
                   ),
                 ),
-              );
-            },
-          ),
-          Expanded(child: _buildConversation()),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(22, 0, 22, 10),
-              child: _buildErrorMessage(),
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-            child: _buildInput(hasText),
-          ),
-        ],
-      ),
-    );
-    if (widget.panel) return content;
-    return Dialog(
-      alignment: Alignment.center,
-      backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 660),
-        child: content,
-      ),
-    );
-  }
-
-  Widget _buildHeader(BuildContext context) {
-    final selected = widget.target.selectedText?.trim();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 20, 14, 16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.auto_awesome, size: 25, color: KaiweColors.projectPurple),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.target.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: KaiweColors.ink,
+              ),
+              const Divider(height: 1, color: Color(0xFFE8E9E5)),
+              Expanded(
+                child: _messages.isEmpty
+                    ? const Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Text(
+                          'Ask for a clearer explanation, an example, or a quiz question.',
+                          style: TextStyle(
+                            color: KaiweColors.mutedInk,
+                            fontSize: 13,
+                            height: 1.5,
+                          ),
+                        ),
+                      )
+                    : ListView.builder(
+                        controller: _scroll,
+                        padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+                        itemCount: _messages.length + (_showThinking ? 1 : 0),
+                        itemBuilder: (context, index) =>
+                            index == _messages.length
+                            ? const _KaiweAiThinkingBubble()
+                            : _buildMessage(_messages[index]),
+                      ),
+              ),
+              if (_error case final error?)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        error,
+                        style: const TextStyle(
+                          color: Color(0xFF9F2F24),
+                          fontSize: 12,
+                        ),
+                      ),
+                      if (_retry case final retry?)
+                        _RetryButton(onTap: () => unawaited(retry())),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 7),
-                Text(
-                  selected == null || selected.isEmpty
-                      ? (widget.target.context ??
-                            'Kaiwe AI will use this section as context.')
-                      : selected,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: KaiweColors.mutedInk,
-                    fontSize: 13,
-                    height: 1.4,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            tooltip: 'Close',
-            onPressed:
-                widget.onClose ??
-                (widget.panel ? null : () => Navigator.of(context).pop()),
-            icon: const Icon(Icons.close, size: 20),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildConversation() {
-    if (_messages.isEmpty && !_working) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-        child: Align(
-          alignment: Alignment.topLeft,
-          child: Text(
-            widget.emptyText,
-            style: const TextStyle(color: KaiweColors.mutedInk, height: 1.5),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+                child: _buildComposer(),
+              ),
+            ],
           ),
         ),
-      );
-    }
-    return ListView.builder(
-      controller: _scrollController,
-      padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
-      itemCount: _messages.length + (_working ? 1 : 0),
-      itemBuilder: (context, index) {
-        if (_working && index == _messages.length) {
-          return const _KaiweAiThinkingBubble();
-        }
-        return _KaiweAiMessageBubble(
-          message: _messages[index],
-          onApplyAction: widget.onApplyAction == null
-              ? null
-              : (action) => _applyAction(action),
-          onSelectChoice: _working ? null : (choice) => _submit(choice, null),
-        );
-      },
+      ),
     );
   }
 
-  Widget _buildInput(bool hasText) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF5F6F4),
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+  Widget _buildComposer() => Container(
+    decoration: BoxDecoration(
+      color: const Color(0xFFF4F5F2),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    padding: const EdgeInsets.fromLTRB(12, 3, 4, 3),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: Focus(
+            onKeyEvent: (_, event) {
+              if (event is! KeyDownEvent ||
+                  event.logicalKey != LogicalKeyboardKey.enter ||
+                  HardwareKeyboard.instance.isShiftPressed) {
+                return KeyEventResult.ignored;
+              }
+              if (_input.value.composing.isCollapsed) _submitText();
+              return KeyEventResult.handled;
+            },
+            child: TextField(
+              controller: _input,
+              focusNode: _focus,
+              minLines: 1,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                hintText: 'Ask Kaiwe AI…',
+                isDense: true,
+                border: InputBorder.none,
+                contentPadding: EdgeInsets.symmetric(vertical: 12),
+              ),
+              style: const TextStyle(fontSize: 14),
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: _recording ? 'Stop recording' : 'Record voice note',
+          onPressed: _working ? null : _toggleRecording,
+          icon: Icon(
+            _recording ? Icons.stop_circle_outlined : Icons.mic_none,
+            size: 19,
+          ),
+        ),
+        IconButton(
+          tooltip: 'Send instruction',
+          onPressed: _working || _recording ? null : _submitText,
+          icon: const Icon(Icons.arrow_upward_rounded, size: 20),
+        ),
+      ],
+    ),
+  );
+
+  Widget _buildMessage(_EditPanelMessage message) {
+    final reply = message.reply;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: message.user
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: KeyboardListener(
-              focusNode: _keyboardFocusNode,
-              onKeyEvent: (event) {
-                if (event is! KeyDownEvent ||
-                    event.logicalKey != LogicalKeyboardKey.enter ||
-                    HardwareKeyboard.instance.isShiftPressed) {
-                  return;
-                }
-                _submitText();
-              },
-              child: TextField(
-                controller: _inputController,
-                focusNode: _inputFocusNode,
-                minLines: 1,
-                maxLines: 5,
-                textInputAction: TextInputAction.newline,
-                decoration: const InputDecoration(
-                  hintText: 'Tell Kaiwe AI what to do...',
-                  border: InputBorder.none,
-                  isDense: true,
-                  contentPadding: EdgeInsets.symmetric(vertical: 10),
-                ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: message.user
+                  ? const Color(0xFFF0EDF7)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Padding(
+              padding: message.user
+                  ? const EdgeInsets.symmetric(horizontal: 12, vertical: 9)
+                  : EdgeInsets.zero,
+              child: Text(
+                message.text,
+                style: const TextStyle(fontSize: 13, height: 1.5),
               ),
             ),
           ),
-          const SizedBox(width: 8),
-          Material(
-            color: _recording ? const Color(0xFFB93D2F) : KaiweColors.ink,
-            shape: const CircleBorder(),
-            child: InkWell(
-              onTap: _working
-                  ? null
-                  : hasText
-                  ? _submitText
-                  : _toggleRecording,
-              customBorder: const CircleBorder(),
-              child: SizedBox(
-                width: 42,
-                height: 42,
-                child: Icon(
-                  hasText
-                      ? Icons.near_me
-                      : _recording
-                      ? Icons.stop
-                      : Icons.mic,
-                  color: Colors.white,
-                  size: 20,
-                ),
-              ),
+          if (reply?.response.route case final route?)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: InferenceSourceBadge(route: route),
             ),
-          ),
+          if (message.change case final change?)
+            if (!message.dismissed)
+              _KaiweAiChangeCard(
+                change: change,
+                enabled: !_working,
+                onShow: () => _perform(change.onShow, thinking: false),
+                onUndo: () => _perform(() async {
+                  await change.onUndo();
+                  if (mounted) setState(() => message.dismissed = true);
+                }, thinking: false),
+                onAccept: () {
+                  change.onAccept();
+                  setState(() => message.dismissed = true);
+                },
+              )
+            else
+              const SizedBox.shrink()
+          else if (reply?.onApply case final apply?)
+            Container(
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF4F5F2),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (reply?.proposalText case final text?) _editPreview(text),
+                  TextButton(
+                    onPressed: _working
+                        ? null
+                        : () => _perform(() async {
+                            final change = await apply();
+                            if (mounted) {
+                              setState(() => message.change = change);
+                            }
+                          }),
+                    child: const Text('Apply'),
+                  ),
+                ],
+              ),
+            )
+          else if (reply != null)
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final action in reply.response.editActions)
+                  if (action.type ==
+                      KaiweAiEditActionType.askClarifyingQuestion)
+                    for (final choice in action.choices)
+                      ActionChip(
+                        label: Text(choice),
+                        onPressed: _working
+                            ? null
+                            : () => _submit(choice, null),
+                      ),
+              ],
+            ),
         ],
       ),
     );
   }
 
-  Future<void> _submitText() async {
-    final text = _inputController.text.trim();
-    if (text.isEmpty || _working) return;
-    _inputController.clear();
-    await _submit(text, null);
+  void _submitText() {
+    final text = _input.text.trim();
+    if (text.isEmpty || _working || _recording) return;
+    _input.clear();
+    unawaited(_submit(text, null));
+  }
+
+  Future<void> _submit(String text, String? audioPath) async {
+    final target = widget.target;
+    final scope = (target.blockId, target.selectedText);
+    final history = [
+      for (final message in _messages)
+        if (message.scope == scope)
+          KaiweAiEditTurn(
+            message.user ? 'user' : 'assistant',
+            message.reply?.proposalText != null && message.change == null
+                ? '${message.text}\nPending proposal content: ${message.reply!.proposalText}'
+                : message.text,
+          ),
+    ];
+    setState(() => _messages.add(_EditPanelMessage(text, scope: scope)));
+    final submit = widget.onSubmitted;
+    Future<void> attempt() async {
+      final token = _token = InferenceCancellationToken();
+      try {
+        final reply = await submit(text, audioPath, token, history);
+        if (!mounted) return;
+        setState(
+          () => _messages.add(
+            _EditPanelMessage(
+              reply.response.message,
+              scope: scope,
+              reply: reply,
+            ),
+          ),
+        );
+      } finally {
+        _token = null;
+      }
+    }
+
+    await _perform(attempt, retry: () => _perform(attempt));
+  }
+
+  Future<void> _perform(
+    Future<void> Function() operation, {
+    Future<void> Function()? retry,
+    bool thinking = true,
+  }) async {
+    if (_working) return;
+    setState(() {
+      _working = true;
+      _showThinking = thinking;
+      _error = null;
+      _retry = null;
+    });
+    if (thinking) _scrollToLatest();
+    try {
+      await operation();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error is StateError
+            ? error.message
+            : inferenceErrorMessage(error);
+        _retry = retry;
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _working = false;
+          _showThinking = false;
+        });
+        if (thinking) _scrollToLatest();
+      }
+    }
   }
 
   Future<void> _toggleRecording() async {
-    if (_recording) {
-      final path = await _recorder.stop();
-      if (!mounted) return;
-      setState(() => _recording = false);
-      if (path != null) {
-        await _submit('Voice note', path);
+    try {
+      if (_recording) {
+        final path = await _recorder.stop();
+        if (!mounted) return;
+        setState(() => _recording = false);
+        if (path != null) await _submit('Voice note', path);
+        return;
       }
-      return;
-    }
-    final hasPermission = await _recorder.hasPermission();
-    if (!hasPermission) {
-      setState(
-        () =>
-            _error = 'Microphone permission is required to send a voice note.',
+      if (!await _recorder.hasPermission()) {
+        throw StateError('Allow microphone access to record a voice note.');
+      }
+      final directory = await getTemporaryDirectory();
+      final path =
+          '${directory.path}${Platform.pathSeparator}kaiwe-edit-${DateTime.now().microsecondsSinceEpoch}.m4a';
+      await _recorder.start(
+        const RecordConfig(encoder: AudioEncoder.aacLc),
+        path: path,
       );
-      return;
-    }
-    final directory = await getTemporaryDirectory();
-    final path =
-        '${directory.path}${Platform.pathSeparator}kaiwe-kaiweAi-${DateTime.now().microsecondsSinceEpoch}.m4a';
-    await _recorder.start(
-      const RecordConfig(encoder: AudioEncoder.aacLc),
-      path: path,
-    );
-    if (mounted) {
-      setState(() {
-        _recording = true;
-        _error = null;
-        _failedSubmitText = null;
-        _failedSubmitAudioPath = null;
-        _failedAction = null;
-      });
-    }
-  }
-
-  Future<void> _submit(
-    String text,
-    String? audioPath, {
-    bool addUserMessage = true,
-  }) async {
-    setState(() {
-      _working = true;
-      _error = null;
-      _failedSubmitText = null;
-      _failedSubmitAudioPath = null;
-      _failedAction = null;
-      if (addUserMessage) {
-        _messages.add(
-          KaiweAiEditMessage(
-            role: 'user',
-            text: audioPath == null ? text : 'Voice note',
-            audioPath: audioPath,
-            timestamp: DateTime.now(),
-          ),
-        );
-      }
-    });
-    _scrollToBottom();
-    final token = _requestToken = InferenceCancellationToken();
-    try {
-      final response = await widget.onSubmitted(text, audioPath, token);
-      if (!mounted) return;
-      setState(() {
-        _messages.add(
-          KaiweAiEditMessage(
-            role: 'assistant',
-            text: response.message,
-            editActions: response.editActions,
-            route: response.route,
-            timestamp: DateTime.now(),
-          ),
-        );
-      });
-      _scrollToBottom();
+      if (mounted) setState(() => _recording = true);
     } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _failedSubmitText = text;
-        _failedSubmitAudioPath = audioPath;
-        _error = inferenceErrorMessage(error);
-      });
-    } finally {
-      _requestToken = null;
-      if (mounted) setState(() => _working = false);
+      if (mounted) setState(() => _error = inferenceErrorMessage(error));
     }
   }
 
-  Future<void> _applyAction(KaiweAiEditAction action) async {
-    final apply = widget.onApplyAction;
-    if (apply == null || _working) return;
-    setState(() {
-      _working = true;
-      _error = null;
-      _failedSubmitText = null;
-      _failedSubmitAudioPath = null;
-      _failedAction = null;
-    });
-    try {
-      await apply(action);
-      if (!mounted) return;
-      setState(() {
-        _messages.add(
-          KaiweAiEditMessage(
-            role: 'assistant',
-            text:
-                'Applied: ${action.summary.isEmpty ? 'Kaiwe AI edit' : action.summary}',
-            timestamp: DateTime.now(),
-          ),
-        );
-      });
-      _scrollToBottom();
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _failedAction = action;
-        _error = inferenceErrorMessage(
-          error,
-          fallback: 'Could not apply this edit. Try again.',
-        );
-      });
-    } finally {
-      if (mounted) setState(() => _working = false);
-    }
-  }
-
-  Widget _buildErrorMessage() {
-    final canRetry =
-        !_working && (_failedSubmitText != null || _failedAction != null);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          _error!,
-          style: const TextStyle(
-            color: Color(0xFF9F2F24),
-            fontSize: 12,
-            height: 1.4,
-          ),
-        ),
-        if (canRetry) ...[
-          const SizedBox(height: 10),
-          _RetryButton(onTap: _retryFailedOperation),
-        ],
-      ],
-    );
-  }
-
-  void _retryFailedOperation() {
-    if (_working) return;
-    final action = _failedAction;
-    if (action != null) {
-      unawaited(_applyAction(action));
-      return;
-    }
-    final text = _failedSubmitText;
-    if (text == null) return;
-    unawaited(_submit(text, _failedSubmitAudioPath, addUserMessage: false));
-  }
-
-  void _scrollToBottom() {
+  void _scrollToLatest() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scrollController.hasClients) return;
-      _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-      );
+      if (!_scroll.hasClients || !mounted) return;
+      final end = _scroll.position.maxScrollExtent;
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _scroll.jumpTo(end);
+      } else {
+        unawaited(
+          _scroll.animateTo(
+            end,
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOut,
+          ),
+        );
+      }
     });
   }
 }
 
-class _KaiweAiMessageBubble extends StatelessWidget {
-  const _KaiweAiMessageBubble({
-    required this.message,
-    this.onApplyAction,
-    this.onSelectChoice,
-  });
+class _EditPanelMessage {
+  _EditPanelMessage(this.text, {required this.scope, this.reply})
+    : change = reply?.change;
 
-  final KaiweAiEditMessage message;
-  final KaiweAiActionApply? onApplyAction;
-  final ValueChanged<String>? onSelectChoice;
+  final String text;
+  final (String?, String?) scope;
+  final KaiweAiPanelReply? reply;
+  KaiweAiChange? change;
+  bool dismissed = false;
 
-  @override
-  Widget build(BuildContext context) {
-    final user = message.role == 'user';
-    return Align(
-      alignment: user ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 360),
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-        decoration: BoxDecoration(
-          color: user ? KaiweColors.ink : const Color(0xFFF5F6F4),
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              message.audioPath == null ? message.text : '${message.text} sent',
-              style: TextStyle(
-                color: user ? Colors.white : KaiweColors.ink,
-                fontSize: 13,
-                height: 1.45,
-              ),
-            ),
-            if (message.route case final route?) ...[
-              const SizedBox(height: 6),
-              InferenceSourceBadge(route: route),
-            ],
-            if (!user && message.editActions.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              for (final action in message.editActions)
-                _KaiweAiActionCard(
-                  action: action,
-                  onApplyAction: onApplyAction,
-                  onSelectChoice: onSelectChoice,
-                ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
+  bool get user => reply == null;
 }
 
-class _KaiweAiActionCard extends StatefulWidget {
-  const _KaiweAiActionCard({
-    required this.action,
-    this.onApplyAction,
-    this.onSelectChoice,
+Widget _editPreview(String text, {bool removed = false}) => KaiweCourseText(
+  text.split('\n').take(5).join('\n').characters.take(360).toString(),
+  maxLines: 5,
+  overflow: TextOverflow.ellipsis,
+  style: TextStyle(
+    fontSize: 12,
+    height: 1.45,
+    color: removed ? const Color(0xFF8C4848) : KaiweColors.ink,
+    decoration: removed ? TextDecoration.lineThrough : null,
+  ),
+);
+
+class _KaiweAiChangeCard extends StatelessWidget {
+  const _KaiweAiChangeCard({
+    required this.change,
+    required this.enabled,
+    required this.onShow,
+    required this.onUndo,
+    required this.onAccept,
   });
 
-  final KaiweAiEditAction action;
-  final KaiweAiActionApply? onApplyAction;
-  final ValueChanged<String>? onSelectChoice;
+  final KaiweAiChange change;
+  final bool enabled;
+  final VoidCallback onShow;
+  final VoidCallback onUndo;
+  final VoidCallback onAccept;
 
   @override
-  State<_KaiweAiActionCard> createState() => _KaiweAiActionCardState();
-}
-
-class _KaiweAiActionCardState extends State<_KaiweAiActionCard> {
-  bool _rejected = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final action = widget.action;
-    if (_rejected) {
-      return const Padding(
-        padding: EdgeInsets.only(top: 6),
-        child: Text(
-          'Rejected',
-          style: TextStyle(color: KaiweColors.mutedInk, fontSize: 12),
-        ),
-      );
-    }
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE4E5DE)),
-      ),
-      child: switch (action.type) {
-        KaiweAiEditActionType.askClarifyingQuestion => _questionCard(action),
-        KaiweAiEditActionType.proposeEdit => _proposalCard(action),
-        KaiweAiEditActionType.applyEdit ||
-        KaiweAiEditActionType.insertAfter ||
-        KaiweAiEditActionType.appendToSection ||
-        KaiweAiEditActionType.updateQuiz ||
-        KaiweAiEditActionType.createQuiz => _confirmationCard(action),
-        KaiweAiEditActionType.noAction ||
-        KaiweAiEditActionType.replyToUser => _simpleCard(action),
-      },
-    );
-  }
-
-  Widget _questionCard(KaiweAiEditAction action) {
-    return Column(
+  Widget build(BuildContext context) => Container(
+    key: const ValueKey('kaiwe-ai-change-card'),
+    width: double.infinity,
+    margin: const EdgeInsets.only(top: 8),
+    padding: const EdgeInsets.fromLTRB(11, 10, 8, 4),
+    decoration: BoxDecoration(
+      color: const Color(0xFFF4F5F2),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _cardTitle('Question'),
-        const SizedBox(height: 6),
         Text(
-          action.question,
-          style: const TextStyle(fontSize: 13, height: 1.4),
+          change.summary,
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
         ),
-        if (action.choices.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final choice in action.choices)
-                ActionChip(
-                  label: Text(choice),
-                  onPressed: widget.onSelectChoice == null
-                      ? null
-                      : () => widget.onSelectChoice!(choice),
-                  backgroundColor: const Color(0xFFF3F4EF),
-                  side: BorderSide.none,
-                  labelStyle: const TextStyle(
-                    color: KaiweColors.ink,
-                    fontSize: 12,
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _proposalCard(KaiweAiEditAction action) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _cardTitle('Proposed edit'),
-        if (action.summary.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Text(action.summary, style: const TextStyle(fontSize: 13)),
-        ],
-        const SizedBox(height: 10),
-        _diffPanel('Before', action.originalText),
-        const SizedBox(height: 8),
-        _diffPanel('After', action.proposedText),
-        const SizedBox(height: 12),
-        Row(
+        const SizedBox(height: 5),
+        if (change.before case final before?)
+          _editPreview(before, removed: true),
+        if (change.after case final after?) _editPreview(after),
+        Wrap(
           children: [
-            _SmallActionButton(
-              label: 'Apply',
-              dark: true,
-              onTap: widget.onApplyAction == null
-                  ? null
-                  : () => widget.onApplyAction!(action),
+            TextButton(
+              onPressed: enabled ? onShow : null,
+              child: const Text('Show'),
             ),
-            const SizedBox(width: 8),
-            _SmallActionButton(
-              label: 'Reject',
-              onTap: () => setState(() => _rejected = true),
+            TextButton(
+              onPressed: enabled ? onUndo : null,
+              child: const Text('Undo'),
+            ),
+            TextButton(
+              onPressed: enabled ? onAccept : null,
+              child: const Text('Accept'),
             ),
           ],
         ),
       ],
-    );
-  }
-
-  Widget _confirmationCard(KaiweAiEditAction action) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _cardTitle(_confirmationTitle(action)),
-        const SizedBox(height: 6),
-        Text(action.displayText, style: const TextStyle(fontSize: 13)),
-      ],
-    );
-  }
-
-  Widget _simpleCard(KaiweAiEditAction action) {
-    return Text(action.displayText, style: const TextStyle(fontSize: 13));
-  }
-
-  Widget _cardTitle(String value) {
-    return Text(
-      value,
-      style: const TextStyle(
-        color: KaiweColors.ink,
-        fontSize: 12,
-        fontWeight: FontWeight.w700,
-      ),
-    );
-  }
-
-  Widget _diffPanel(String label, String text) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF6F7F2),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(color: KaiweColors.mutedInk, fontSize: 11),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            text.trim().isEmpty ? 'No text provided.' : text.trim(),
-            maxLines: 5,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 12, height: 1.35),
-          ),
-        ],
-      ),
-    );
-  }
-
-  String _confirmationTitle(KaiweAiEditAction action) {
-    return switch (action.type) {
-      KaiweAiEditActionType.applyEdit => 'Applied edit',
-      KaiweAiEditActionType.insertAfter => 'Inserted content',
-      KaiweAiEditActionType.appendToSection => 'Added to section',
-      KaiweAiEditActionType.updateQuiz => 'Updated quiz',
-      KaiweAiEditActionType.createQuiz => 'Created quiz',
-      _ => 'Kaiwe AI',
-    };
-  }
+    ),
+  );
 }
 
 class _SmallActionButton extends StatelessWidget {
-  const _SmallActionButton({
-    required this.label,
-    required this.onTap,
-    this.dark = false,
-  });
+  const _SmallActionButton({required this.label, required this.onTap});
 
   final String label;
   final VoidCallback? onTap;
-  final bool dark;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: dark ? KaiweColors.ink : const Color(0xFFF3F4EF),
+      color: const Color(0xFFF3F4EF),
       borderRadius: BorderRadius.circular(999),
       child: InkWell(
         onTap: onTap,
@@ -1286,7 +1130,7 @@ class _SmallActionButton extends StatelessWidget {
           child: Text(
             label,
             style: TextStyle(
-              color: dark ? Colors.white : KaiweColors.ink,
+              color: KaiweColors.ink,
               fontSize: 12,
               fontWeight: FontWeight.w700,
             ),

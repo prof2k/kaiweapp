@@ -229,7 +229,9 @@ class _SubmodulesStep extends StatefulWidget {
     required this.onReturnToLessonPlan,
     required this.onNext,
     required this.onModuleProgressChanged,
-    required this.onContextualKaiweAi,
+    required this.onOpenAi,
+    required this.onShowAiBlock,
+    required this.onEditorClosed,
   });
 
   final LearnPackage package;
@@ -255,13 +257,9 @@ class _SubmodulesStep extends StatefulWidget {
     required bool completedAllModules,
   })
   onModuleProgressChanged;
-  final Future<KaiweAiEditResponse> Function(
-    KaiweAiEditTarget target,
-    String instruction,
-    String? audioPath,
-    InferenceCancellationToken cancellationToken,
-  )
-  onContextualKaiweAi;
+  final _OpenStudioAi onOpenAi;
+  final _ShowStudioAiBlock onShowAiBlock;
+  final ValueChanged<_BlockEditorState> onEditorClosed;
   @override
   State<_SubmodulesStep> createState() => _SubmodulesStepState();
 }
@@ -428,9 +426,10 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
           _BlockEditor(
             key: ValueKey(lesson.id),
             lesson: lesson,
-            label: 'Lesson ${index + 1}',
             onSaved: (nextLesson) => _saveLesson(index, nextLesson),
-            onEditWithKaiweAi: widget.onContextualKaiweAi,
+            onOpenAi: widget.onOpenAi,
+            onShowAiBlock: widget.onShowAiBlock,
+            onEditorClosed: widget.onEditorClosed,
           ),
           const SizedBox(height: 24),
           if (index < completedCount)

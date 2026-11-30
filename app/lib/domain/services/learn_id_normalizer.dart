@@ -7,7 +7,10 @@ import '../models/tutor_goal.dart';
 class LearnIdNormalizer {
   const LearnIdNormalizer();
 
-  LearnPackage normalize(LearnPackage package) {
+  LearnPackage normalize(
+    LearnPackage package, {
+    bool preserveExistingIds = false,
+  }) {
     final allocator = LearnEditIdAllocator.seededFrom(package);
     final seen = <String>{};
 
@@ -15,7 +18,8 @@ class LearnIdNormalizer {
       final trimmed = id.trim();
       if (trimmed.isEmpty ||
           seen.contains(trimmed) ||
-          !LearnEditIdAllocator.isTrustedEditId(trimmed)) {
+          (!preserveExistingIds &&
+              !LearnEditIdAllocator.isTrustedEditId(trimmed))) {
         final next = allocator.next(prefix);
         seen.add(next);
         return next;

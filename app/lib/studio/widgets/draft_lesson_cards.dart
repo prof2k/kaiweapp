@@ -24,7 +24,7 @@ class _LessonSummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final card = Container(
-      height: compact ? 144 : null,
+      constraints: compact ? const BoxConstraints(minHeight: 144) : null,
       padding: const EdgeInsets.fromLTRB(40, 26, 40, 26),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -34,6 +34,7 @@ class _LessonSummaryCard extends StatelessWidget {
         children: [
           Expanded(
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

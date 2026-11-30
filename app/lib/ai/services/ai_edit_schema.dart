@@ -32,6 +32,7 @@ class AiEditSchema {
                     'append_to_section',
                     'update_quiz',
                     'create_quiz',
+                    'remove_block',
                     'no_action',
                   ],
                 },
@@ -147,6 +148,7 @@ class AiEditSchema {
       'append_to_section' => KaiweAiEditActionType.appendToSection,
       'update_quiz' => KaiweAiEditActionType.updateQuiz,
       'create_quiz' => KaiweAiEditActionType.createQuiz,
+      'remove_block' => KaiweAiEditActionType.removeBlock,
       'no_action' => KaiweAiEditActionType.noAction,
       _ => KaiweAiEditActionType.noAction,
     };

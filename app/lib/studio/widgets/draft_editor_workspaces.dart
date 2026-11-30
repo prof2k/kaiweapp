@@ -19,7 +19,9 @@ class _EditWorkspace extends StatefulWidget {
     required this.onStepChanged,
     required this.onStepCompleted,
     required this.onModuleProgressChanged,
-    required this.onContextualKaiweAi,
+    required this.onOpenAi,
+    required this.onShowAiBlock,
+    required this.onEditorClosed,
     required this.step1Key,
     required this.step2Key,
     required this.step3Key,
@@ -62,13 +64,9 @@ class _EditWorkspace extends StatefulWidget {
     required bool completedAllModules,
   })
   onModuleProgressChanged;
-  final Future<KaiweAiEditResponse> Function(
-    KaiweAiEditTarget target,
-    String instruction,
-    String? audioPath,
-    InferenceCancellationToken cancellationToken,
-  )
-  onContextualKaiweAi;
+  final _OpenStudioAi onOpenAi;
+  final _ShowStudioAiBlock onShowAiBlock;
+  final ValueChanged<_BlockEditorState> onEditorClosed;
   final GlobalKey step1Key;
   final GlobalKey step2Key;
   final GlobalKey step3Key;
@@ -383,35 +381,6 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
     await widget.onLessonPlanChanged(reviewedPlan);
   }
 
-  Future<KaiweAiEditResponse> _editLessonPlanWithKaiweAi(
-    KaiweAiEditTarget target,
-    String instruction,
-    String? audioPath,
-    InferenceCancellationToken cancellationToken,
-  ) async {
-    final document = _lessonPlanDocument;
-    if (document == null) {
-      return widget.onContextualKaiweAi(
-        target,
-        instruction,
-        audioPath,
-        cancellationToken,
-      );
-    }
-
-    final temporaryPackage = widget.package.copyWith(
-      course: widget.package.course.copyWith(lessons: [document]),
-    );
-    final result = await KaiweScope.of(context).editService.edit(
-      package: temporaryPackage,
-      instruction: instruction,
-      target: target,
-      audioAssetPath: audioPath,
-      cancellationToken: cancellationToken,
-    );
-    return result.response;
-  }
-
   String _sourceMaterial() {
     return _sources
         .map((source) => '# ${source.name}\n${source.reviewText}')
@@ -582,7 +551,9 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
                 lessonPlanDocument: _lessonPlanDocument,
                 onNext: _handleReviewNext,
                 onLessonPlanSaved: _saveLessonPlanDocument,
-                onEditWithKaiweAi: _editLessonPlanWithKaiweAi,
+                onOpenAi: widget.onOpenAi,
+                onShowAiBlock: widget.onShowAiBlock,
+                onEditorClosed: widget.onEditorClosed,
               ),
             ),
             _WizardSection(
@@ -630,7 +601,9 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
                 onReturnToLessonPlan: () => widget.onStepChanged(2),
                 onNext: widget.onStepCompleted,
                 onModuleProgressChanged: widget.onModuleProgressChanged,
-                onContextualKaiweAi: widget.onContextualKaiweAi,
+                onOpenAi: widget.onOpenAi,
+                onShowAiBlock: widget.onShowAiBlock,
+                onEditorClosed: widget.onEditorClosed,
               ),
             ),
             _WizardSection(
@@ -731,7 +704,10 @@ class _PreviewWorkspace extends StatelessWidget {
                     style: TextStyle(fontSize: 16, height: 1.85),
                   )
                 else
-                  _MarkdownContent(markdown: package.course.overview),
+                  KaiweCourseText(
+                    package.course.overview,
+                    style: const TextStyle(fontSize: 14, height: 1.68),
+                  ),
                 const SizedBox(height: 32),
                 _ReviewMetricWrap(
                   metrics: [
@@ -1539,7 +1515,9 @@ class _ReviewNotesCard extends StatelessWidget {
     required this.lessonPlanDocument,
     required this.onNext,
     required this.onLessonPlanSaved,
-    required this.onEditWithKaiweAi,
+    required this.onOpenAi,
+    required this.onShowAiBlock,
+    required this.onEditorClosed,
   });
 
   final InferenceRoute? route;
@@ -1552,13 +1530,9 @@ class _ReviewNotesCard extends StatelessWidget {
   final LessonDraft? lessonPlanDocument;
   final VoidCallback onNext;
   final Future<void> Function(LessonDraft lesson) onLessonPlanSaved;
-  final Future<KaiweAiEditResponse> Function(
-    KaiweAiEditTarget target,
-    String instruction,
-    String? audioPath,
-    InferenceCancellationToken cancellationToken,
-  )
-  onEditWithKaiweAi;
+  final _OpenStudioAi onOpenAi;
+  final _ShowStudioAiBlock onShowAiBlock;
+  final ValueChanged<_BlockEditorState> onEditorClosed;
 
   @override
   Widget build(BuildContext context) {
@@ -1623,9 +1597,10 @@ class _ReviewNotesCard extends StatelessWidget {
               _BlockEditor(
                 key: editorKey,
                 lesson: lessonPlanDocument!,
-                label: 'Lesson Plan',
                 onSaved: onLessonPlanSaved,
-                onEditWithKaiweAi: onEditWithKaiweAi,
+                onOpenAi: onOpenAi,
+                onShowAiBlock: onShowAiBlock,
+                onEditorClosed: onEditorClosed,
               ),
             ],
           ),

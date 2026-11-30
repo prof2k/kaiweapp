@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kaiwe/ai/inference/inference_client.dart';
+import 'package:kaiwe/ai/inference/inference_router.dart';
 import 'package:kaiwe/ai/services/course_generation_service.dart';
 import 'package:kaiwe/app/kaiwe_services.dart';
 import 'package:kaiwe/data/repositories/draft_editor_progress_store.dart';
 import 'package:kaiwe/data/repositories/learn_package_store.dart';
 import 'package:kaiwe/domain/models/learn_package.dart';
+import 'package:kaiwe/domain/models/lesson_block.dart';
 import 'package:kaiwe/domain/sample/sample_fractions_package.dart';
 import 'package:kaiwe/studio/models/studio_course.dart';
 import 'package:kaiwe/studio/screens/draft_editor_screen.dart';
@@ -157,6 +160,91 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'scoped AI list edits show added and edited items, and Undo restores both',
+    (tester) async {
+      final sample = buildSampleFractionsPackage();
+      final package = sample.copyWith(
+        course: sample.course.copyWith(
+          lessons: [
+            sample.course.lessons.first.copyWith(
+              blocks: const [
+                LessonBlock(
+                  id: 'h-Examples',
+                  type: LessonBlockType.heading2,
+                  title: 'Examples',
+                ),
+                LessonBlock(
+                  id: 'l-Examples',
+                  type: LessonBlockType.bulletList,
+                  text: 'Share a cake.\nSplit some grapes.',
+                ),
+                LessonBlock(
+                  id: 'h-Practice',
+                  type: LessonBlockType.heading2,
+                  title: 'Practice',
+                ),
+              ],
+            ),
+            ...sample.course.lessons.skip(1),
+          ],
+        ),
+      );
+      final client = _ListEditClient();
+      await _pumpModuleEditor(tester, package: package, client: client);
+
+      final heading = find.text('Examples');
+      await _bringIntoView(tester, heading);
+      await tester.tap(heading);
+      await tester.pump();
+      await tester.tap(find.byTooltip('Block actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(PopupMenuItem<String>, 'Edit with Kaiwe AI'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Editing: Examples'), findsOneWidget);
+
+      final composer = find.widgetWithText(TextField, 'Ask Kaiwe AI…');
+      Future<void> submit(String instruction) async {
+        await tester.enterText(composer, instruction);
+        await tester.tap(find.byTooltip('Send instruction'));
+        await tester.pumpAndSettle();
+      }
+
+      await submit('Do something.');
+      expect(find.text('Apply'), findsOneWidget);
+      await submit('Yes, go ahead.');
+      expect(
+        client.lastRequest.context['recentConversation'].toString(),
+        contains('Pending proposal content'),
+      );
+      expect(
+        client.lastRequest.context['contextualTarget'].toString(),
+        isNot(contains('Practice')),
+      );
+
+      expect(find.text('I updated the sharing examples.'), findsOneWidget);
+      final edited = find.byKey(const ValueKey('ai-edited-item-l-Examples-0'));
+      final added = find.byKey(const ValueKey('ai-added-item-l-Examples-2'));
+      expect(edited, findsOneWidget);
+      expect(added, findsOneWidget);
+      expect(find.text('Edited 1 block · Examples'), findsOneWidget);
+      await tester.tap(find.text('Show'));
+      await tester.pumpAndSettle();
+      expect(edited, findsOneWidget);
+      expect(added, findsOneWidget);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(edited, findsNothing);
+      expect(added, findsNothing);
+      expect(find.text('Share a cake.'), findsOneWidget);
+      expect(find.text('Split some grapes.'), findsOneWidget);
+      expect(find.text('Divide a sandwich.'), findsNothing);
+    },
+  );
+
   testWidgets('normal-speed typing coalesces into one autosave', (
     tester,
   ) async {
@@ -249,6 +337,7 @@ Future<void> _pumpModuleEditor(
   LearnPackage? package,
   LearnPackageStore? packageStore,
   int? completedModuleCount,
+  InferenceClient? client,
 }) async {
   await tester.binding.setSurfaceSize(const Size(1400, 1000));
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -272,6 +361,9 @@ Future<void> _pumpModuleEditor(
         services: KaiweServices(
           draftEditorProgressStore: progressStore,
           learnPackageStore: packageStore,
+          inferenceRouter: client == null
+              ? null
+              : InferenceRouter(clients: [client]),
         ),
         child: DraftEditorScreen(
           course: StudioCourse.fromLearnPackage(activePackage),
@@ -330,4 +422,44 @@ class _DelayedLearnPackageStore implements LearnPackageStore {
     await Future<void>.delayed(const Duration(milliseconds: 250));
     packages = List.of(nextPackages);
   }
+}
+
+class _ListEditClient implements InferenceClient {
+  late InferenceRequest lastRequest;
+  static const _replacement =
+      'Share a cake in quarters.\nSplit some grapes.\nDivide a sandwich.';
+
+  @override
+  InferenceRoute get route => InferenceRoute.firebaseAI;
+
+  @override
+  Future<bool> get isAvailable async => true;
+
+  @override
+  Future<InferenceResponse> complete(InferenceRequest request) async {
+    lastRequest = request;
+    final confirm = request.prompt.contains('Yes, go ahead.');
+    return InferenceResponse(
+      route: route,
+      text: '',
+      structured: {
+        'message': confirm
+            ? 'I updated the sharing examples.'
+            : 'I can clarify the cake example and add one about a sandwich.',
+        'summary': 'Sharing examples',
+        'actions': [
+          {
+            'action': confirm ? 'apply_edit' : 'propose_edit',
+            'targetType': 'block',
+            'targetId': 'l-Examples',
+            (confirm ? 'replacementText' : 'proposedText'): _replacement,
+          },
+        ],
+      },
+    );
+  }
+
+  @override
+  Stream<InferenceStreamChunk> completeStream(InferenceRequest request) =>
+      throw UnimplementedError();
 }

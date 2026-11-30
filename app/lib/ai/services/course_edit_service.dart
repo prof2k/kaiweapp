@@ -37,6 +37,7 @@ class CourseEditService {
     KaiweAiEditTarget? target,
     String? audioAssetPath,
     InferenceCancellationToken? cancellationToken,
+    List<KaiweAiEditTurn> recentTurns = const [],
   }) async {
     final result = await _controller.edit(
       package: package,
@@ -44,6 +45,7 @@ class CourseEditService {
       target: target,
       audioAssetPath: audioAssetPath,
       cancellationToken: cancellationToken,
+      recentTurns: recentTurns,
     );
     return CourseEditResult(response: result, route: result.route!);
   }

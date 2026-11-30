@@ -1,547 +1,1070 @@
 part of '../screens/draft_editor_screen.dart';
 
+enum _EditorCommand {
+  h1,
+  h2,
+  h3,
+  paragraph,
+  bulletList,
+  numberedList,
+  highlight,
+  definitions,
+  quiz,
+  exercise,
+  audio,
+  image,
+}
+
+class _SlashCommandDef {
+  const _SlashCommandDef({
+    required this.label,
+    required this.icon,
+    required this.command,
+    required this.category,
+    this.shortcut,
+  });
+
+  final String label;
+  final IconData icon;
+  final _EditorCommand command;
+  final String category;
+  final String? shortcut;
+}
+
+const _slashCommands = [
+  _SlashCommandDef(
+    label: 'Text',
+    icon: Icons.notes,
+    command: _EditorCommand.paragraph,
+    category: 'Basic blocks',
+  ),
+  _SlashCommandDef(
+    label: 'Heading 1',
+    icon: Icons.title,
+    command: _EditorCommand.h1,
+    shortcut: '#',
+    category: 'Basic blocks',
+  ),
+  _SlashCommandDef(
+    label: 'Heading 2',
+    icon: Icons.title,
+    command: _EditorCommand.h2,
+    shortcut: '##',
+    category: 'Basic blocks',
+  ),
+  _SlashCommandDef(
+    label: 'Heading 3',
+    icon: Icons.title,
+    command: _EditorCommand.h3,
+    shortcut: '###',
+    category: 'Basic blocks',
+  ),
+  _SlashCommandDef(
+    label: 'Bulleted list',
+    icon: Icons.format_list_bulleted,
+    command: _EditorCommand.bulletList,
+    shortcut: '-',
+    category: 'Basic blocks',
+  ),
+  _SlashCommandDef(
+    label: 'Numbered list',
+    icon: Icons.format_list_numbered,
+    command: _EditorCommand.numberedList,
+    shortcut: '1.',
+    category: 'Basic blocks',
+  ),
+  _SlashCommandDef(
+    label: 'Highlight',
+    icon: Icons.border_color_outlined,
+    command: _EditorCommand.highlight,
+    shortcut: 'callout',
+    category: 'Kaiwe blocks',
+  ),
+  _SlashCommandDef(
+    label: 'Key Definitions',
+    icon: Icons.list_alt,
+    command: _EditorCommand.definitions,
+    shortcut: 'define',
+    category: 'Kaiwe blocks',
+  ),
+  _SlashCommandDef(
+    label: 'Quiz question',
+    icon: Icons.quiz_outlined,
+    command: _EditorCommand.quiz,
+    shortcut: 'quiz',
+    category: 'Kaiwe blocks',
+  ),
+  _SlashCommandDef(
+    label: 'Text answer',
+    icon: Icons.short_text,
+    command: _EditorCommand.exercise,
+    shortcut: 'answer',
+    category: 'Kaiwe blocks',
+  ),
+  _SlashCommandDef(
+    label: 'Audio answer',
+    icon: Icons.mic,
+    command: _EditorCommand.audio,
+    shortcut: 'mic',
+    category: 'Kaiwe blocks',
+  ),
+  _SlashCommandDef(
+    label: 'Image answer',
+    icon: Icons.camera_alt_outlined,
+    command: _EditorCommand.image,
+    shortcut: 'photo',
+    category: 'Kaiwe blocks',
+  ),
+];
+
 // ---------------------------------------------------------------------------
-// _BlockEditor — clean markdown authoring, polished rendered lesson preview
+// _BlockEditor — typed GUI lesson editor used by the active editor shell
 // ---------------------------------------------------------------------------
 
 class _BlockEditor extends StatefulWidget {
   const _BlockEditor({
     required this.lesson,
-    required this.label,
     required this.onSaved,
-    this.onEditWithKaiweAi,
+    required this.onOpenAi,
+    required this.onShowAiBlock,
+    required this.onEditorClosed,
     super.key,
   });
 
   final LessonDraft lesson;
-  final String label;
   final Future<void> Function(LessonDraft lesson) onSaved;
-  final Future<KaiweAiEditResponse> Function(
-    KaiweAiEditTarget target,
-    String instruction,
-    String? audioPath,
-    InferenceCancellationToken cancellationToken,
-  )?
-  onEditWithKaiweAi;
+  final _OpenStudioAi onOpenAi;
+  final _ShowStudioAiBlock onShowAiBlock;
+  final ValueChanged<_BlockEditorState> onEditorClosed;
 
   @override
   State<_BlockEditor> createState() => _BlockEditorState();
 }
 
 class _BlockEditorState extends State<_BlockEditor> {
-  static const _contentFont = 'Slippery Trial';
-
-  final _nativeEditorKey = GlobalKey<_LegacyBlockEditorState>();
+  late final _ai = _StudioAiEditing(this);
   late final TextEditingController _titleController;
-  late final TextEditingController _markdownController;
-  late final FocusNode _markdownFocusNode;
-  late String _previewMarkdown;
-  late List<_MarkdownSegment> _previewSegments;
+  late final FocusNode _titleFocusNode;
+  late List<LessonBlock> _blocks;
 
+  final Map<String, FocusNode> _focusNodes = {};
+  final Map<String, TextEditingController> _primaryControllers = {};
+  final Map<String, TextEditingController> _secondaryControllers = {};
+  final Map<String, TextEditingController> _promptControllers = {};
+  final Map<String, _QuizQuestionControllers> _quizControllers = {};
+  final Map<String, GlobalKey> _blockKeys = {};
+
+  String? _focusedBlockId;
+  OverlayEntry? _slashMenuOverlay;
+  String _slashFilter = '';
+  int _slashMenuSelection = 0;
+  bool _slashMenuActive = false;
   Timer? _saveDebounce;
-  int _saveGeneration = 0;
-  // Retained for the inactive Markdown renderer while GUI experiments run.
-  // ignore: unused_field
-  bool _editingMarkdown = false;
-  LessonDraft? _nativeLessonSnapshot;
+  int _editRevision = 0;
+  int _savedRevision = 0;
+  Future<void>? _saveOperation;
+  final _undoStack = <LessonDraft>[];
+  final _redoStack = <LessonDraft>[];
+  late LessonDraft _historyHead;
+  String? _typingBlockId;
+  String? _hoveredBlockId;
 
   @override
   void initState() {
     super.initState();
     _titleController = TextEditingController(text: widget.lesson.title);
-    _previewMarkdown = _KaiweMarkdownCodec.encode(
-      widget.lesson.blocks,
-      lessonTitle: widget.lesson.title,
-    );
-    _previewSegments = _MarkdownSegment.parse(_previewMarkdown);
-    _markdownController = TextEditingController(text: _previewMarkdown)
-      ..addListener(() {
-        if (mounted) setState(() {});
-      });
-    _markdownFocusNode = FocusNode()
-      ..addListener(() {
-        if (_markdownFocusNode.hasFocus) {
-          setState(() => _editingMarkdown = true);
-        } else {
-          _commitMarkdown(renderAfterSave: true);
-        }
-      });
+    _titleFocusNode = FocusNode();
+    _syncFromLesson(widget.lesson);
+    _historyHead = _snapshot();
   }
 
   @override
   void didUpdateWidget(covariant _BlockEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_lessonSignature(widget.lesson) == _lessonSignature(oldWidget.lesson)) {
-      return;
+    if (_ai._savingAiEdit || _ownsLiveEditingState) return;
+    if (_lessonSignature(widget.lesson) !=
+        _lessonSignature(_lessonFromControllers())) {
+      _titleController.text = widget.lesson.title;
+      _syncFromLesson(widget.lesson);
+      _historyHead = _snapshot();
     }
-    if (_markdownFocusNode.hasFocus) return;
-    final nextMarkdown = _KaiweMarkdownCodec.encode(
-      widget.lesson.blocks,
-      lessonTitle: widget.lesson.title,
-    );
-    _titleController.text = widget.lesson.title;
-    _markdownController.text = nextMarkdown;
-    _setPreviewMarkdown(nextMarkdown, editing: false);
   }
 
   @override
   void dispose() {
+    _ai.dispose();
+    widget.onEditorClosed(this);
     _saveDebounce?.cancel();
+    _dismissSlashMenu();
     _titleController.dispose();
-    _markdownController.dispose();
-    _markdownFocusNode.dispose();
+    _titleFocusNode.dispose();
+    for (final node in _focusNodes.values) {
+      node.dispose();
+    }
+    for (final c in _primaryControllers.values) {
+      c.dispose();
+    }
+    for (final c in _secondaryControllers.values) {
+      c.dispose();
+    }
+    for (final c in _promptControllers.values) {
+      c.dispose();
+    }
+    for (final c in _quizControllers.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return _LegacyBlockEditor(
-      key: _nativeEditorKey,
-      lesson: widget.lesson,
-      onSaved: widget.onSaved,
-      onEditWithKaiweAi: widget.onEditWithKaiweAi == null
-          ? null
-          : _openNativeLessonKaiweAi,
-    );
-  }
-
-  LessonDraft get _activeLesson => _nativeLessonSnapshot ?? widget.lesson;
-
-  Future<void> _openNativeLessonKaiweAi() async {
-    final nativeState = _nativeEditorKey.currentState;
-    await nativeState?.saveNow();
-    final lesson = nativeState?.currentLesson ?? widget.lesson;
-    final markdown = _KaiweMarkdownCodec.encode(
-      lesson.blocks,
-      lessonTitle: lesson.title,
-    );
-    _nativeLessonSnapshot = lesson;
-    _markdownController.value = TextEditingValue(
-      text: markdown,
-      selection: TextSelection.collapsed(offset: markdown.length),
-    );
-    try {
-      await _openLessonKaiweAi();
-    } finally {
-      _nativeLessonSnapshot = null;
-    }
-  }
-
-  // ignore: unused_element
-  Widget _buildMarkdownEditor() {
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        TextField(
-          key: const ValueKey('clean-markdown-editor'),
-          controller: _markdownController,
-          focusNode: _markdownFocusNode,
-          minLines: 18,
-          maxLines: null,
-          keyboardType: TextInputType.multiline,
-          textInputAction: TextInputAction.newline,
-          cursorColor: KaiweColors.ink,
-          style: const TextStyle(
-            fontFamily: 'DM Sans',
-            fontSize: 14,
-            height: 1.75,
-            color: KaiweColors.ink,
+    return ExcludeFocus(
+      excluding: _ai._savingAiEdit,
+      child: AbsorbPointer(
+        absorbing: _ai._savingAiEdit,
+        child: Focus(
+          onKeyEvent: (_, event) => _handleHistoryKey(event),
+          child: Container(
+            key: const ValueKey('lesson-document'),
+            padding: const EdgeInsets.fromLTRB(12, 24, 24, 36),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: 52),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextButton.icon(
+                        onPressed: () =>
+                            widget.onOpenAi(this, _ai.wholeLessonTarget),
+                        icon: const Icon(Icons.auto_awesome, size: 15),
+                        label: const Text('Edit with Kaiwe AI'),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _titleController,
+                        focusNode: _titleFocusNode,
+                        style: const TextStyle(
+                          fontSize: 34,
+                          height: 1.15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        decoration: const InputDecoration(
+                          border: InputBorder.none,
+                          isDense: true,
+                          contentPadding: EdgeInsets.zero,
+                          hintText: 'Lesson title',
+                        ),
+                        onChanged: (_) => _recordEdit(typingBlockId: 'title'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                for (var i = 0; i < _blocks.length; i++) ...[
+                  ..._ai.removedBefore(_blocks[i].id),
+                  _buildBlock(i),
+                ],
+                ..._ai.removedBefore(null),
+              ],
+            ),
           ),
-          decoration: const InputDecoration(
-            border: InputBorder.none,
-            isDense: true,
-            contentPadding: EdgeInsets.zero,
-            hintText:
-                '# What is a fraction?\n\nWrite clean Markdown here.\n\n::highlight\nA fraction is a part of a whole.\n::',
-          ),
-          onChanged: (_) => _scheduleSave(),
         ),
-        if (_hasSelectedText)
-          Positioned(
-            right: 0,
-            top: -48,
-            child: _SelectionKaiweAiMenu(onTap: _openSelectionKaiweAi),
-          ),
-      ],
-    );
-  }
-
-  bool get _hasSelectedText {
-    final selection = _markdownController.selection;
-    return selection.isValid &&
-        !selection.isCollapsed &&
-        selection.start >= 0 &&
-        selection.end <= _markdownController.text.length;
-  }
-
-  Future<void> _openLessonKaiweAi() async {
-    final lesson = _activeLesson;
-    final target = KaiweAiEditTarget(
-      kind: KaiweAiEditTargetKind.lesson,
-      label: lesson.title,
-      lessonId: lesson.id,
-      context: _markdownController.text.trim(),
-      markdown: _markdownController.text,
-      markdownBlocks: _markdownBlockContexts(),
-    );
-    await _openKaiweAiPopup(target);
-  }
-
-  Future<void> _openSelectionKaiweAi() async {
-    if (!_hasSelectedText) return;
-    final selection = _markdownController.selection;
-    final selectedText = selection.textInside(_markdownController.text);
-    final target = KaiweAiEditTarget(
-      kind: KaiweAiEditTargetKind.selection,
-      label: '${widget.lesson.title} selection',
-      lessonId: widget.lesson.id,
-      blockId: _nearestBlockIdForSelection(selection.start),
-      selectedText: selectedText,
-      selectionStart: selection.start,
-      selectionEnd: selection.end,
-      context: _markdownController.text.trim(),
-      markdown: _markdownController.text,
-      markdownBlocks: _markdownBlockContexts(),
-    );
-    await _openKaiweAiPopup(target);
-  }
-
-  Future<void> _openKaiweAiPopup(KaiweAiEditTarget target) async {
-    final submit = widget.onEditWithKaiweAi;
-    if (submit == null) return;
-    await showDialog<void>(
-      context: context,
-      barrierColor: Colors.black.withValues(alpha: .18),
-      builder: (context) {
-        return KaiweAiEditPopup(
-          target: target,
-          onSubmitted: (instruction, audioPath, cancellationToken) async {
-            final response = await submit(
-              target,
-              instruction,
-              audioPath,
-              cancellationToken,
-            );
-            final applied = await _applyMarkdownEditIfNeeded(target, response);
-            return applied
-                ? KaiweAiEditResponse(
-                    message: response.message,
-                    summary: response.summary,
-                    route: response.route,
-                    actions: const [],
-                  )
-                : response;
-          },
-          onApplyAction: (action) =>
-              _applyProposedKaiweAiAction(target, action),
-        );
-      },
-    );
-  }
-
-  Future<void> _applyProposedKaiweAiAction(
-    KaiweAiEditTarget target,
-    KaiweAiEditAction action,
-  ) async {
-    final aiAction = action.toAiEditAction(fallbackLessonId: widget.lesson.id);
-    if (aiAction == null) {
-      throw Exception('Kaiwe AI did not provide an editable proposal.');
-    }
-    final response = KaiweAiEditResponse(
-      message: action.summary.isEmpty ? 'Applied edit.' : action.summary,
-      actions: [aiAction],
-    );
-    final applied = await _applyMarkdownEditIfNeeded(target, response);
-    if (!applied) {
-      throw Exception(
-        'Kaiwe AI proposed an edit, but the target text could not be found.',
-      );
-    }
-  }
-
-  Future<bool> _applyMarkdownEditIfNeeded(
-    KaiweAiEditTarget target,
-    KaiweAiEditResponse response,
-  ) async {
-    if (target.kind == KaiweAiEditTargetKind.selection &&
-        await _applySelectionEditIfNeeded(target, response)) {
-      return true;
-    }
-    return _applyMarkdownBlockEditIfNeeded(target, response);
-  }
-
-  Future<bool> _applySelectionEditIfNeeded(
-    KaiweAiEditTarget target,
-    KaiweAiEditResponse response,
-  ) async {
-    if (target.selectionStart == null ||
-        target.selectionEnd == null ||
-        target.selectedText == null) {
-      return false;
-    }
-    final replacement = _replacementFromResponse(response, target.blockId);
-    if (replacement == null || replacement.trim().isEmpty) return false;
-    final text = _markdownController.text;
-    final start = target.selectionStart!;
-    final end = target.selectionEnd!;
-    final rangeStillMatches =
-        start >= 0 &&
-        end <= text.length &&
-        text.substring(start, end) == target.selectedText;
-    if (!rangeStillMatches) return false;
-    final next = text.replaceRange(start, end, replacement.trim());
-    _markdownController.value = TextEditingValue(
-      text: next,
-      selection: TextSelection.collapsed(
-        offset: start + replacement.trim().length,
       ),
     );
-    await _commitMarkdown(renderAfterSave: !_markdownFocusNode.hasFocus);
-    return true;
   }
 
-  Future<bool> _applyMarkdownBlockEditIfNeeded(
-    KaiweAiEditTarget target,
-    KaiweAiEditResponse response,
-  ) async {
-    for (final action in response.actions) {
-      if (!_isMarkdownMutatingAction(action)) continue;
-      final targetId = action.targetId.isNotEmpty
-          ? action.targetId
-          : target.blockId;
-      if (targetId == null || targetId.isEmpty) continue;
-      final replacement = _replacementFromAction(action);
-      if (replacement == null || replacement.trim().isEmpty) continue;
-      final block = _markdownBlockContexts().where((block) {
-        return block.id == targetId;
-      }).firstOrNull;
-      if (block == null) continue;
-      final text = _markdownController.text;
-      if (block.start < 0 ||
-          block.end > text.length ||
-          block.start >= block.end) {
-        continue;
-      }
-      final next = switch (action.type) {
-        AiEditActionType.append => text.replaceRange(
-          block.start,
-          block.end,
-          '${text.substring(block.start, block.end).trimRight()}\n\n${replacement.trim()}',
-        ),
-        AiEditActionType.insert => text.replaceRange(
-          block.end,
-          block.end,
-          '\n\n${replacement.trim()}',
-        ),
-        _ => text.replaceRange(block.start, block.end, replacement.trim()),
-      };
-      _markdownController.value = TextEditingValue(
-        text: next,
-        selection: TextSelection.collapsed(
-          offset: (block.start + replacement.trim().length).clamp(
-            0,
-            next.length,
+  Widget _buildBlock(int index) {
+    final block = _blocks[index];
+    final id = block.id;
+    final active = _focusedBlockId == id;
+    return MouseRegion(
+      key: ValueKey(id),
+      onEnter: (_) => setState(() => _hoveredBlockId = id),
+      onExit: (_) {
+        if (_hoveredBlockId == id) setState(() => _hoveredBlockId = null);
+      },
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 52,
+            child: active || _hoveredBlockId == id
+                ? Row(
+                    children: [
+                      Builder(
+                        builder: (context) => _RoundEditorIconButton(
+                          key: ValueKey('native-insert-block-${index + 1}'),
+                          icon: Icons.add,
+                          tooltip: 'Insert block below',
+                          onTap: () {
+                            final box =
+                                context.findRenderObject()! as RenderBox;
+                            _showInsertionMenu(
+                              index + 1,
+                              box.localToGlobal(Offset.zero) & box.size,
+                            );
+                          },
+                        ),
+                      ),
+                      _RoundEditorIconButton(
+                        icon: Icons.more_horiz,
+                        tooltip: 'Block actions',
+                        onTap: () => _showBlockActions(id),
+                      ),
+                    ],
+                  )
+                : null,
           ),
-        ),
-      );
-      await _commitMarkdown(renderAfterSave: !_markdownFocusNode.hasFocus);
-      return true;
-    }
-    return false;
-  }
-
-  String? _replacementFromResponse(
-    KaiweAiEditResponse response,
-    String? preferredTargetId,
-  ) {
-    for (final action in response.actions) {
-      if (preferredTargetId != null &&
-          action.targetId.isNotEmpty &&
-          action.targetId != preferredTargetId) {
-        continue;
-      }
-      final replacement = _replacementFromAction(action);
-      if (replacement != null) return replacement;
-    }
-    return null;
-  }
-
-  String? _replacementFromAction(AiEditAction action) {
-    if ((action.type == AiEditActionType.replace ||
-            action.type == AiEditActionType.edit) &&
-        action.value.trim().isNotEmpty) {
-      return action.value;
-    }
-    final text = action.payload['text'] ?? action.payload['content'];
-    if ((action.type == AiEditActionType.replace ||
-            action.type == AiEditActionType.edit) &&
-        text is String &&
-        text.trim().isNotEmpty) {
-      return text;
-    }
-    return null;
-  }
-
-  bool _isMarkdownMutatingAction(AiEditAction action) {
-    return switch (action.type) {
-      AiEditActionType.edit ||
-      AiEditActionType.replace ||
-      AiEditActionType.insert ||
-      AiEditActionType.append ||
-      AiEditActionType.updateContentBlock ||
-      AiEditActionType.updateBlockText ||
-      AiEditActionType.updateBlockTitle => true,
-      _ => false,
-    };
-  }
-
-  String? _nearestBlockIdForSelection(int offset) {
-    final lesson = _activeLesson;
-    final safeOffset = offset.clamp(0, _markdownController.text.length);
-    final before = _markdownController.text.substring(0, safeOffset).trim();
-    final parsed = _KaiweMarkdownCodec.decode(
-      before.isEmpty ? _markdownController.text : before,
-      previousBlocks: lesson.blocks,
-      lessonTitle: _titleController.text,
-    );
-    if (parsed.blocks.isEmpty) {
-      return lesson.blocks.isEmpty ? null : lesson.blocks.first.id;
-    }
-    return parsed.blocks.last.id;
-  }
-
-  List<KaiweAiMarkdownBlockContext> _markdownBlockContexts() {
-    final lesson = _activeLesson;
-    final markdown = _markdownController.text;
-    final encodedBlocks = [
-      for (final block in lesson.blocks)
-        (
-          id: block.id,
-          type: block.type.name,
-          text: _KaiweMarkdownCodec._encodeBlock(block),
-        ),
-    ];
-    final contexts = <KaiweAiMarkdownBlockContext>[];
-    var searchOffset = 0;
-    for (final block in encodedBlocks) {
-      final value = block.text.trim();
-      if (value.isEmpty) continue;
-      var start = markdown.indexOf(value, searchOffset);
-      if (start == -1) start = markdown.indexOf(value);
-      if (start == -1) continue;
-      final end = start + value.length;
-      contexts.add(
-        KaiweAiMarkdownBlockContext(
-          id: block.id,
-          type: block.type,
-          start: start,
-          end: end,
-          text: value,
-        ),
-      );
-      searchOffset = end;
-    }
-    return contexts;
-  }
-
-  // ignore: unused_element
-  Widget _buildRenderedPreview() {
-    return GestureDetector(
-      key: const ValueKey('polished-markdown-preview'),
-      behavior: HitTestBehavior.opaque,
-      onTap: _focusMarkdownEditor,
-      child: _previewSegments.isEmpty
-          ? const _EmptyMarkdownPreview()
-          : _RenderedMarkdownDocument(
-              segments: _previewSegments,
-              onAddQuiz: _insertQuizTemplate,
+          Expanded(
+            child: _AiDocumentBlock(
+              diff: _ai._diffs[id],
+              animating: _ai._animating && !active,
+              child: _EditorBlockRow(
+                key: _blockKeys[id],
+                block: block,
+                isFocused: active,
+                focusNode: _focusNodes[id]!,
+                primaryController: _primaryControllers[id],
+                secondaryController: _secondaryControllers[id],
+                promptController: _promptControllers[id],
+                quizController: _quizControllers[id],
+                onTap: () => _requestFocusOn(id),
+                onChanged: () => _handleTextChanged(id),
+                onKeyEvent: (event) => _handleBlockKey(id, index, event),
+                onEditSelection: (selection) => _ai.openBlock(block, selection),
+                aiDiff: _ai._diffs[id],
+                animatingAiDiff: _ai._animating,
+              ),
             ),
+          ),
+        ],
+      ),
     );
   }
 
-  void _focusMarkdownEditor() {
-    setState(() => _editingMarkdown = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _markdownFocusNode.requestFocus();
-    });
-  }
-
-  void _scheduleSave() {
-    final generation = ++_saveGeneration;
-    _saveDebounce?.cancel();
-    _saveDebounce = Timer(const Duration(milliseconds: 180), () {
-      if (!mounted || generation != _saveGeneration) return;
-      _commitMarkdown(renderAfterSave: false);
-    });
-  }
-
-  void _insertQuizTemplate() {
-    const questionPlaceholder = 'Write the question here';
-    final snippet =
-        '::quiz\n'
-        'question: $questionPlaceholder\n'
-        'correct: 0\n'
-        'hint: Add a helpful hint.\n'
-        '- Correct answer\n'
-        '- Common misconception\n'
-        '- Distractor\n'
-        '- Another possible answer\n'
-        '::';
-    final current = _markdownController.text.trimRight();
-    final nextText = current.isEmpty ? snippet : '$current\n\n$snippet';
-    final questionOffset = nextText.indexOf(questionPlaceholder);
-    _markdownController.text = nextText;
-    _markdownController.selection = TextSelection(
-      baseOffset: questionOffset,
-      extentOffset: questionOffset + questionPlaceholder.length,
+  Future<void> _showBlockActions(String id) async {
+    final box =
+        _blockKeys[id]?.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final position = box.localToGlobal(Offset.zero, ancestor: overlay);
+    final controller = _primaryControllers[id];
+    final selection = controller?.selection;
+    final hasSelection =
+        selection != null &&
+        selection.isValid &&
+        !selection.isCollapsed &&
+        selection.end <= controller!.text.length;
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromSize(position & Size.zero, overlay.size),
+      items: [
+        const PopupMenuItem(value: 'ai', child: Text('Edit with Kaiwe AI')),
+        if (hasSelection)
+          const PopupMenuItem(
+            value: 'selection',
+            child: Text('Edit selection with Kaiwe AI'),
+          ),
+        if (_blocks.length > 1)
+          const PopupMenuItem(value: 'delete', child: Text('Delete block')),
+      ],
     );
-    _scheduleSave();
-    _focusMarkdownEditor();
-  }
-
-  Future<void> _commitMarkdown({required bool renderAfterSave}) async {
-    _saveDebounce?.cancel();
-    _saveDebounce = null;
-    _saveGeneration++;
-
-    final authorMarkdown = _MarkdownSegment._sanitizeMarkdown(
-      _markdownController.text.trim(),
-    );
-    if (authorMarkdown != _markdownController.text.trim()) {
-      _markdownController.value = TextEditingValue(
-        text: authorMarkdown,
-        selection: TextSelection.collapsed(offset: authorMarkdown.length),
-      );
+    if (!mounted || action == null) return;
+    final index = _blocks.indexWhere((block) => block.id == id);
+    if (index < 0) return;
+    if (action == 'delete') {
+      _removeBlockAt(index);
+    } else {
+      _ai.openBlock(_blocks[index], action == 'selection' ? selection : null);
     }
-    final lesson = _activeLesson;
-    final parsed = _KaiweMarkdownCodec.decode(
-      authorMarkdown,
-      previousBlocks: lesson.blocks,
-      lessonTitle: _titleController.text.trim().isEmpty
-          ? lesson.title
-          : _titleController.text.trim(),
-    );
-    final nextLesson = lesson.copyWith(
-      title: _titleController.text.trim().isEmpty
-          ? lesson.title
-          : _titleController.text.trim(),
-      blocks: parsed.blocks,
-    );
+  }
 
-    setState(() {
-      _setPreviewMarkdown(authorMarkdown, editing: !renderAfterSave);
+  // ---------------------------------------------------------------------------
+  // Focus management
+  // ---------------------------------------------------------------------------
+
+  void _requestFocusOn(String blockId, {int? offset}) {
+    if (_focusedBlockId != blockId) {
+      _typingBlockId = null;
+      setState(() => _focusedBlockId = blockId);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _focusedBlockId != blockId) return;
+      final controller =
+          _primaryControllers[blockId] ?? _promptControllers[blockId];
+      EditableText? field;
+      void findField(Element element) {
+        final widget = element.widget;
+        if (widget is EditableText) {
+          field ??= widget;
+          if (widget.controller == controller) field = widget;
+          return;
+        }
+        element.visitChildElements(findField);
+      }
+
+      _blockKeys[blockId]?.currentContext?.visitChildElements(findField);
+      (field?.focusNode ?? _focusNodes[blockId])?.requestFocus();
+      if (controller != null && offset != null) {
+        controller.selection = TextSelection.collapsed(
+          offset: offset.clamp(0, controller.text.length),
+        );
+      }
     });
-    await widget.onSaved(nextLesson);
+  }
+
+  void _handleFocusChange(String blockId, bool hasFocus) {
+    if (hasFocus) {
+      setState(() => _focusedBlockId = blockId);
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (_focusNodes[blockId]?.hasFocus != true &&
+            _focusedBlockId == blockId) {
+          _dismissSlashMenu();
+          setState(() => _focusedBlockId = null);
+          _typingBlockId = null;
+        }
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Keyboard handling
+  // ---------------------------------------------------------------------------
+
+  KeyEventResult _handleBlockKey(String blockId, int index, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+
+    final key = event.logicalKey;
+    final block = _blocks[index];
+
+    // Slash menu navigation
+    if (_slashMenuActive) {
+      if (key == LogicalKeyboardKey.escape) {
+        _dismissSlashMenu();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowUp) {
+        _moveSlashSelection(-1);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowDown) {
+        _moveSlashSelection(1);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.enter) {
+        final filtered = _filteredCommands;
+        if (filtered.isNotEmpty) {
+          _executeSlashCommand(
+            blockId,
+            index,
+            filtered[_slashMenuSelection].command,
+          );
+        }
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.tab) {
+        final filtered = _filteredCommands;
+        if (filtered.isNotEmpty) {
+          _executeSlashCommand(
+            blockId,
+            index,
+            filtered[_slashMenuSelection].command,
+          );
+        }
+        return KeyEventResult.handled;
+      }
+    }
+
+    final controller = _primaryControllers[blockId];
+    if (controller == null || !_isFlowText(block.type)) {
+      return KeyEventResult.ignored;
+    }
+    final selection = controller.selection;
+    final keyboard = HardwareKeyboard.instance;
+    if (!selection.isValid ||
+        (!controller.value.composing.isCollapsed) ||
+        keyboard.isMetaPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+
+    final text = controller.text;
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      if (_isList(block.type)) {
+        final start = selection.start == 0
+            ? 0
+            : text.lastIndexOf('\n', selection.start - 1) + 1;
+        final nextBreak = text.indexOf('\n', selection.end);
+        final end = nextBreak == -1 ? text.length : nextBreak;
+        if (selection.isCollapsed &&
+            text.substring(start, end).trim().isEmpty) {
+          final before = start == 0 ? '' : text.substring(0, start - 1);
+          final after = end == text.length ? '' : text.substring(end + 1);
+          final paragraph = _createBlock(_EditorCommand.paragraph);
+          if (start == 0) {
+            _replaceBlockAt(index, paragraph, record: false);
+          } else {
+            controller.text = before;
+            _insertBlockAt(index + 1, paragraph, record: false);
+          }
+          if (after.isNotEmpty) {
+            final tail = _createBlock(
+              block.type == LessonBlockType.bulletList
+                  ? _EditorCommand.bulletList
+                  : _EditorCommand.numberedList,
+            );
+            _primaryControllers[tail.id]!.text = after;
+            _insertBlockAt(
+              start == 0 ? index + 1 : index + 2,
+              tail,
+              focus: false,
+              record: false,
+            );
+          }
+          _recordEdit();
+        } else {
+          controller.value = TextEditingValue(
+            text: text.replaceRange(selection.start, selection.end, '\n'),
+            selection: TextSelection.collapsed(offset: selection.start + 1),
+          );
+          _recordEdit();
+        }
+      } else {
+        controller.text = text.substring(0, selection.start);
+        final paragraph = _createBlock(_EditorCommand.paragraph);
+        _primaryControllers[paragraph.id]!.text = text.substring(selection.end);
+        _insertBlockAt(index + 1, paragraph);
+      }
+      return KeyEventResult.handled;
+    }
+
+    if (key == LogicalKeyboardKey.backspace &&
+        selection.isCollapsed &&
+        selection.start == 0 &&
+        index > 0) {
+      final previous = _blocks[index - 1];
+      final previousController = _primaryControllers[previous.id];
+      if (text.isEmpty && (block.title ?? '').isEmpty) {
+        _removeBlockAt(index);
+        return KeyEventResult.handled;
+      }
+      if (_isFlowText(previous.type) &&
+          (_isHeading(block.type) || (block.title ?? '').isEmpty)) {
+        final offset = previousController!.text.length;
+        previousController.text += text;
+        _removeBlockAt(index, selectionOffset: offset);
+        return KeyEventResult.handled;
+      }
+    }
+
+    if (selection.isCollapsed &&
+        (key == LogicalKeyboardKey.arrowUp ||
+            key == LogicalKeyboardKey.arrowDown)) {
+      final movingUp = key == LogicalKeyboardKey.arrowUp;
+      final nextIndex = index + (movingUp ? -1 : 1);
+      if (nextIndex >= 0 &&
+          nextIndex < _blocks.length &&
+          _atEdgeLine(blockId, selection.start, text.length, movingUp)) {
+        final id = _blocks[nextIndex].id;
+        _requestFocusOn(
+          id,
+          offset: movingUp ? _primaryControllers[id]?.text.length : 0,
+        );
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
+  }
+
+  bool _atEdgeLine(String id, int caret, int length, bool first) {
+    final editable = _blockKeys[id]?.currentContext
+        ?.findRenderObject()
+        ?.getDescendantEditable();
+    if (editable == null) return caret == (first ? 0 : length);
+    final current = editable.getLocalRectForCaret(TextPosition(offset: caret));
+    final edge = editable.getLocalRectForCaret(
+      TextPosition(offset: first ? 0 : length),
+    );
+    return (current.top - edge.top).abs() < 1;
+  }
+
+  bool _isHeading(LessonBlockType type) =>
+      type == LessonBlockType.heading ||
+      type == LessonBlockType.heading2 ||
+      type == LessonBlockType.heading3;
+
+  bool _isList(LessonBlockType type) =>
+      type == LessonBlockType.bulletList ||
+      type == LessonBlockType.numberedList;
+
+  bool _isFlowText(LessonBlockType type) =>
+      _isHeading(type) || _isList(type) || type == LessonBlockType.paragraph;
+
+  KeyEventResult _handleHistoryKey(KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.keyZ ||
+        !(keyboard.isMetaPressed || keyboard.isControlPressed)) {
+      return KeyEventResult.ignored;
+    }
+    final redo = keyboard.isShiftPressed;
+    final from = redo ? _redoStack : _undoStack;
+    final to = redo ? _undoStack : _redoStack;
+    if (from.isNotEmpty) {
+      _ai.clearMarkers();
+      final id = _focusedBlockId;
+      final index = _blocks.indexWhere((block) => block.id == id);
+      to.add(_snapshot());
+      final next = from.removeLast();
+      _titleController.text = next.title;
+      _syncFromLesson(next, markSaved: false);
+      _historyHead = _snapshot();
+      _typingBlockId = null;
+      _save();
+      if (index >= 0) {
+        final focused = _blocks.firstWhere(
+          (block) => block.id == id,
+          orElse: () => _blocks[index.clamp(0, _blocks.length - 1)],
+        );
+        _requestFocusOn(
+          focused.id,
+          offset: _primaryControllers[focused.id]?.text.length,
+        );
+      }
+    }
+    return KeyEventResult.handled;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Slash command system
+  // ---------------------------------------------------------------------------
+
+  void _handleTextChanged(String blockId) {
+    final controller = _primaryControllers[blockId];
+    if (controller != null) {
+      final text = controller.text;
+      final block = _blocks.firstWhere((block) => block.id == blockId);
+      if (block.type == LessonBlockType.paragraph &&
+          (block.title ?? '').isEmpty &&
+          controller.value.composing.isCollapsed) {
+        final marker = RegExp(r'^(#{1,3}|[-*]|1\.|>) ').firstMatch(text);
+        if (marker != null) {
+          final command = switch (marker.group(1)) {
+            '#' => _EditorCommand.h1,
+            '##' => _EditorCommand.h2,
+            '###' => _EditorCommand.h3,
+            '-' || '*' => _EditorCommand.bulletList,
+            '1.' => _EditorCommand.numberedList,
+            _ => _EditorCommand.highlight,
+          };
+          final index = _blocks.indexOf(block);
+          final next = _createBlock(command);
+          final nextController = _primaryControllers[next.id]!;
+          nextController.text = text.substring(marker.end);
+          _replaceBlockAt(index, next, offset: nextController.text.length);
+          return;
+        }
+      }
+      if (_isFlowText(block.type) && RegExp(r'^/[^\n]*$').hasMatch(text)) {
+        _slashFilter = text.substring(1).toLowerCase();
+        _slashMenuSelection = 0;
+        _editorDebugLog(
+          'slash filter block=$blockId filter="$_slashFilter" text="$text"',
+        );
+        _showSlashMenu(blockId);
+      } else if (_slashMenuActive) {
+        _dismissSlashMenu();
+      }
+    }
+    _recordEdit(typingBlockId: blockId);
+  }
+
+  List<_SlashCommandDef> get _filteredCommands {
+    if (_slashFilter.isEmpty) return _slashCommands;
+    return _slashCommands
+        .where(
+          (cmd) =>
+              cmd.label.toLowerCase().contains(_slashFilter) ||
+              (cmd.shortcut?.toLowerCase().contains(_slashFilter) ?? false),
+        )
+        .toList();
+  }
+
+  void _showSlashMenu(String blockId) {
+    _dismissSlashMenu();
+    final key = _blockKeys[blockId];
+    if (key == null) return;
+    final renderBox = key.currentContext?.findRenderObject() as RenderBox?;
+    if (renderBox == null) return;
+    final overlay = Overlay.of(context);
+    final offset = renderBox.localToGlobal(Offset.zero);
+
+    _slashMenuActive = true;
+    _slashMenuOverlay = OverlayEntry(
+      builder: (context) => _SlashMenuOverlay(
+        position: Offset(offset.dx, offset.dy + renderBox.size.height + 4),
+        commands: _filteredCommands,
+        selectedIndex: _slashMenuSelection,
+        onSelected: (command) {
+          final index = _blocks.indexWhere((b) => b.id == blockId);
+          if (index >= 0) _executeSlashCommand(blockId, index, command);
+        },
+        onDismiss: _dismissSlashMenu,
+      ),
+    );
+    overlay.insert(_slashMenuOverlay!);
+  }
+
+  void _showInsertionMenu(int index, Rect anchor) {
+    _dismissSlashMenu();
+    _slashFilter = '';
+    _slashMenuSelection = 0;
+    final overlay = Overlay.of(context);
+    _slashMenuOverlay = OverlayEntry(
+      builder: (context) => _SlashMenuOverlay(
+        position: Offset(anchor.left + 34, anchor.bottom + 4),
+        commands: _slashCommands,
+        selectedIndex: 0,
+        onSelected: (command) => _executeInsertionCommand(index, command),
+        onDismiss: _dismissSlashMenu,
+      ),
+    );
+    overlay.insert(_slashMenuOverlay!);
+  }
+
+  void _dismissSlashMenu() {
+    _slashMenuOverlay?.remove();
+    _slashMenuOverlay = null;
+    _slashMenuActive = false;
+  }
+
+  void _moveSlashSelection(int delta) {
+    final filtered = _filteredCommands;
+    if (filtered.isEmpty) return;
+    setState(() {
+      _slashMenuSelection = (_slashMenuSelection + delta).clamp(
+        0,
+        filtered.length - 1,
+      );
+    });
+    _rebuildSlashOverlay();
+  }
+
+  void _rebuildSlashOverlay() {
+    if (_slashMenuOverlay != null && _focusedBlockId != null) {
+      _slashMenuOverlay!.markNeedsBuild();
+    }
+  }
+
+  void _executeSlashCommand(String blockId, int index, _EditorCommand command) {
+    _dismissSlashMenu();
+    final newBlock = _createBlock(command);
+    _editorDebugLog(
+      'slash selected command=$command replacing=$blockId index=$index newType=${newBlock.type}',
+    );
+    _replaceBlockAt(index, newBlock);
+  }
+
+  void _executeInsertionCommand(int index, _EditorCommand command) {
+    _dismissSlashMenu();
+    final newBlock = _createBlock(command);
+    _editorDebugLog(
+      'insert selected command=$command index=$index newType=${newBlock.type}',
+    );
+    _insertBlockAt(index, newBlock);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Block creation
+  // ---------------------------------------------------------------------------
+
+  LessonBlock _createBlock(_EditorCommand command) {
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final block = switch (command) {
+      _EditorCommand.h1 => LessonBlock(
+        id: 'heading-$stamp',
+        type: LessonBlockType.heading,
+        title: '',
+        text: '',
+      ),
+      _EditorCommand.h2 => LessonBlock(
+        id: 'heading2-$stamp',
+        type: LessonBlockType.heading2,
+        title: '',
+        text: '',
+      ),
+      _EditorCommand.h3 => LessonBlock(
+        id: 'heading3-$stamp',
+        type: LessonBlockType.heading3,
+        title: '',
+        text: '',
+      ),
+      _EditorCommand.paragraph => LessonBlock(
+        id: 'paragraph-$stamp',
+        type: LessonBlockType.paragraph,
+        text: '',
+      ),
+      _EditorCommand.bulletList => LessonBlock(
+        id: 'bulletlist-$stamp',
+        type: LessonBlockType.bulletList,
+        text: '',
+      ),
+      _EditorCommand.numberedList => LessonBlock(
+        id: 'numberedlist-$stamp',
+        type: LessonBlockType.numberedList,
+        text: '',
+      ),
+      _EditorCommand.highlight => LessonBlock(
+        id: 'highlight-$stamp',
+        type: LessonBlockType.highlight,
+        title: 'Highlight',
+        text: '',
+      ),
+      _EditorCommand.definitions => LessonBlock(
+        id: 'definitions-$stamp',
+        type: LessonBlockType.definitions,
+        title: 'Key Definitions/Summary',
+        items: const {},
+      ),
+      _EditorCommand.quiz => LessonBlock(
+        id: 'quiz-$stamp',
+        type: LessonBlockType.multipleChoice,
+        question: QuestionBlock(
+          id: 'quiz-$stamp-question',
+          question: 'What should learners understand next?',
+          options: const [
+            'Correct answer',
+            'Common misconception',
+            'Distractor',
+          ],
+          optionIds: [
+            'quiz-$stamp-question-option-1',
+            'quiz-$stamp-question-option-2',
+            'quiz-$stamp-question-option-3',
+          ],
+          correctIndex: 0,
+          hint: 'Point learners back to the key idea in the lesson.',
+          explanations: const {
+            0: 'This matches the lesson goal.',
+            1: 'This is close, but not complete.',
+            2: 'This does not answer the question.',
+          },
+        ),
+      ),
+      _EditorCommand.exercise => LessonBlock(
+        id: 'exercise-$stamp',
+        type: LessonBlockType.textInput,
+        prompt: 'Ask learners to explain the idea in their own words.',
+      ),
+      _EditorCommand.audio => LessonBlock(
+        id: 'audio-$stamp',
+        type: LessonBlockType.audioResponse,
+        prompt: 'Ask learners to say their answer aloud.',
+      ),
+      _EditorCommand.image => LessonBlock(
+        id: 'image-$stamp',
+        type: LessonBlockType.imageResponse,
+        prompt: 'Ask learners to share a photo of their work.',
+      ),
+    };
+    _ensureBlockState(block);
+    return block;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Block state (controllers, focus nodes, keys)
+  // ---------------------------------------------------------------------------
+
+  void _ensureBlockState(LessonBlock block) {
+    _blockKeys.putIfAbsent(block.id, GlobalKey.new);
+    _focusNodes.putIfAbsent(block.id, () {
+      final node = FocusNode();
+      node.addListener(() => _handleFocusChange(block.id, node.hasFocus));
+      return node;
+    });
+
+    switch (block.type) {
+      case LessonBlockType.heading:
+      case LessonBlockType.heading2:
+      case LessonBlockType.heading3:
+        _primaryControllers.putIfAbsent(block.id, () {
+          return TextEditingController(text: block.title ?? block.text ?? '');
+        });
+      case LessonBlockType.paragraph:
+        if (block.title != null) {
+          _secondaryControllers.putIfAbsent(
+            block.id,
+            () => TextEditingController(text: block.title),
+          );
+        }
+        _primaryControllers.putIfAbsent(block.id, () {
+          return TextEditingController(text: block.text ?? '');
+        });
+      case LessonBlockType.bulletList:
+      case LessonBlockType.numberedList:
+        _primaryControllers.putIfAbsent(block.id, () {
+          return TextEditingController(text: block.text ?? '');
+        });
+      case LessonBlockType.highlight:
+        _secondaryControllers.putIfAbsent(
+          block.id,
+          () => TextEditingController(text: block.title ?? 'Highlight'),
+        );
+        _primaryControllers.putIfAbsent(block.id, () {
+          return TextEditingController(text: block.text ?? '');
+        });
+      case LessonBlockType.definitions:
+        _secondaryControllers.putIfAbsent(
+          block.id,
+          () => TextEditingController(
+            text: block.title ?? 'Key Definitions/Summary',
+          ),
+        );
+        _primaryControllers.putIfAbsent(block.id, () {
+          return TextEditingController(
+            text: block.items.entries
+                .map((e) => '${e.key} – ${e.value}')
+                .join('\n'),
+          );
+        });
+      case LessonBlockType.textInput:
+      case LessonBlockType.audioResponse:
+      case LessonBlockType.imageResponse:
+        _promptControllers.putIfAbsent(
+          block.id,
+          () => TextEditingController(text: block.prompt ?? ''),
+        );
+      case LessonBlockType.multipleChoice:
+        _quizControllers.putIfAbsent(
+          block.id,
+          () => _QuizQuestionControllers.fromQuestion(block.question!),
+        );
+    }
+  }
+
+  void _removeBlockState(String id) {
+    _focusNodes.remove(id)?.dispose();
+    _primaryControllers.remove(id)?.dispose();
+    _secondaryControllers.remove(id)?.dispose();
+    _promptControllers.remove(id)?.dispose();
+    _quizControllers.remove(id)?.dispose();
+    _blockKeys.remove(id);
+  }
+
+  void _syncFromLesson(LessonDraft lesson, {bool markSaved = true}) {
+    _dismissSlashMenu();
+    _focusedBlockId = null;
+    for (final id in _focusNodes.keys.toList()) {
+      _removeBlockState(id);
+    }
+    _blocks = [...lesson.withUniqueBlockIds().blocks];
+    if (_blocks.isEmpty) {
+      _blocks.add(_createBlock(_EditorCommand.paragraph));
+    }
+    for (final block in _blocks) {
+      _ensureBlockState(block);
+    }
+    if (markSaved) _savedRevision = _editRevision;
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Save
+  // ---------------------------------------------------------------------------
+
+  void _save() {
+    _editRevision++;
+    _saveDebounce?.cancel();
+    _saveDebounce = Timer(const Duration(milliseconds: 300), () {
+      _saveDebounce = null;
+      if (!mounted) return;
+      unawaited(_runAutosave());
+    });
   }
 
   Future<void> saveNow() async {
-    await _nativeEditorKey.currentState?.saveNow();
+    _saveDebounce?.cancel();
+    _saveDebounce = null;
+    _editRevision++;
+    await _flushSaves();
   }
 
-  void _setPreviewMarkdown(String markdown, {required bool editing}) {
-    _previewMarkdown = markdown.trim();
-    _previewSegments = _MarkdownSegment.parse(_previewMarkdown);
-    _editingMarkdown = editing;
+  bool get _ownsLiveEditingState =>
+      _titleFocusNode.hasFocus ||
+      _focusNodes.values.any((node) => node.hasFocus) ||
+      _saveDebounce != null ||
+      _saveOperation != null ||
+      _savedRevision < _editRevision;
+
+  Future<void> _runAutosave() async {
+    try {
+      await _flushSaves();
+    } catch (error) {
+      _editorDebugLog('autosave failed: $error');
+    }
+  }
+
+  Future<void> _flushSaves() {
+    final activeOperation = _saveOperation;
+    if (activeOperation != null) return activeOperation;
+
+    late final Future<void> trackedOperation;
+    trackedOperation = _drainSaves().whenComplete(() {
+      if (identical(_saveOperation, trackedOperation)) {
+        _saveOperation = null;
+      }
+    });
+    _saveOperation = trackedOperation;
+    return trackedOperation;
+  }
+
+  Future<void> _drainSaves() async {
+    while (mounted && _savedRevision < _editRevision) {
+      final revision = _editRevision;
+      final nextLesson = _lessonFromControllers();
+      await widget.onSaved(nextLesson);
+      _savedRevision = revision;
+    }
+  }
+
+  LessonDraft get currentLesson => _lessonFromControllers();
+
+  LessonDraft _lessonFromControllers() {
+    return widget.lesson.copyWith(
+      title: _titleController.text.trim().isEmpty
+          ? widget.lesson.title
+          : _titleController.text.trim(),
+      blocks: _blocksFromControllers(),
+    );
+  }
+
+  List<LessonBlock> _blocksFromControllers() {
+    final nextBlocks = [
+      for (final block in _blocks) _blockFromControllers(block),
+    ];
+    while (nextBlocks.length > 1 &&
+        nextBlocks.last.type == LessonBlockType.paragraph &&
+        (nextBlocks.last.text ?? '').trim().isEmpty &&
+        nextBlocks.last.title == null) {
+      nextBlocks.removeLast();
+    }
+    return nextBlocks;
   }
 
   String _lessonSignature(LessonDraft lesson) {
@@ -553,648 +1076,1071 @@ class _BlockEditorState extends State<_BlockEditor> {
     }
     return buffer.toString();
   }
+
+  LessonDraft _snapshot() => widget.lesson.copyWith(
+    title: _titleController.text,
+    blocks: [for (final block in _blocks) _blockFromControllers(block)],
+  );
+
+  void _updateAi(VoidCallback callback) => setState(callback);
+
+  void _installAiLesson(LessonDraft lesson) {
+    final before = _snapshot();
+    _titleController.text = lesson.title;
+    _syncFromLesson(lesson);
+    _undoStack.add(before);
+    if (_undoStack.length > 100) _undoStack.removeAt(0);
+    _redoStack.clear();
+    _typingBlockId = null;
+    _historyHead = _snapshot();
+  }
+
+  void _recordEdit({String? typingBlockId}) {
+    _ai.onHumanEdit();
+    final next = _snapshot();
+    if (_lessonSignature(_historyHead) != _lessonSignature(next)) {
+      if (typingBlockId == null ||
+          _typingBlockId != typingBlockId ||
+          _saveDebounce == null) {
+        _undoStack.add(_historyHead);
+        if (_undoStack.length > 100) _undoStack.removeAt(0);
+      }
+      _historyHead = next;
+      _redoStack.clear();
+      _typingBlockId = typingBlockId;
+    }
+    _save();
+  }
+
+  void _insertBlockAt(
+    int index,
+    LessonBlock block, {
+    bool focus = true,
+    bool record = true,
+  }) {
+    setState(() => _blocks.insert(index, block));
+    if (record) _recordEdit();
+    if (focus) _requestFocusOn(block.id, offset: 0);
+  }
+
+  void _replaceBlockAt(
+    int index,
+    LessonBlock block, {
+    int offset = 0,
+    bool record = true,
+  }) {
+    final oldId = _blocks[index].id;
+    setState(() => _blocks[index] = block);
+    _retireBlock(oldId);
+    if (record) _recordEdit();
+    _requestFocusOn(block.id, offset: offset);
+  }
+
+  void _removeBlockAt(int index, {int? selectionOffset}) {
+    if (_blocks.length <= 1) return;
+    final id = _blocks[index].id;
+    setState(() => _blocks.removeAt(index));
+    _retireBlock(id);
+    _recordEdit();
+    final previousId = _blocks[(index - 1).clamp(0, _blocks.length - 1)].id;
+    _requestFocusOn(
+      previousId,
+      offset: selectionOffset ?? _primaryControllers[previousId]?.text.length,
+    );
+  }
+
+  void _retireBlock(String id) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_blocks.any((block) => block.id == id)) {
+        _removeBlockState(id);
+      }
+    });
+  }
+
+  LessonBlock _blockFromControllers(LessonBlock block) {
+    return switch (block.type) {
+      LessonBlockType.heading ||
+      LessonBlockType.heading2 ||
+      LessonBlockType.heading3 => block.copyWith(
+        title: _primaryControllers[block.id]?.text.trim(),
+        text: _primaryControllers[block.id]?.text.trim(),
+      ),
+      LessonBlockType.paragraph => block.copyWith(
+        title: _secondaryControllers[block.id]?.text.trim() ?? block.title,
+        text: _primaryControllers[block.id]?.text ?? block.text,
+      ),
+      LessonBlockType.bulletList || LessonBlockType.numberedList =>
+        block.copyWith(text: _primaryControllers[block.id]?.text ?? block.text),
+      LessonBlockType.highlight => block.copyWith(
+        title: _secondaryControllers[block.id]?.text.trim(),
+        text: _primaryControllers[block.id]?.text.trim() ?? block.text,
+      ),
+      LessonBlockType.definitions => block.copyWith(
+        title: _secondaryControllers[block.id]?.text.trim(),
+        items: _parseDefinitions(_primaryControllers[block.id]?.text ?? ''),
+      ),
+      LessonBlockType.textInput ||
+      LessonBlockType.audioResponse ||
+      LessonBlockType.imageResponse => block.copyWith(
+        prompt: _promptControllers[block.id]?.text.trim() ?? block.prompt,
+      ),
+      LessonBlockType.multipleChoice => block.copyWith(
+        question: _quizControllers[block.id]?.toQuestion(block.id),
+      ),
+    };
+  }
+
+  Map<String, String> _parseDefinitions(String text) {
+    final entries = text
+        .split(RegExp(r'\r?\n'))
+        .map((line) => line.trim())
+        .where((line) => line.isNotEmpty);
+    return {
+      for (final entry in entries)
+        if (entry.contains('–') || entry.contains('-'))
+          _defKey(entry): _defValue(entry),
+    };
+  }
+
+  static String _defKey(String entry) {
+    final sep = entry.contains('–') ? '–' : '-';
+    return entry.split(sep).first.trim();
+  }
+
+  static String _defValue(String entry) {
+    final sep = entry.contains('–') ? '–' : '-';
+    return entry.split(sep).skip(1).join(sep).trim();
+  }
 }
 
-class _SelectionKaiweAiMenu extends StatelessWidget {
-  const _SelectionKaiweAiMenu({required this.onTap});
+void _editorDebugLog(String message) {
+  if (kDebugMode) {
+    debugPrint('[BlockEditor] $message');
+  }
+}
 
+// ---------------------------------------------------------------------------
+// _EditorBlockRow — a single block that toggles between edit and view mode
+// ---------------------------------------------------------------------------
+
+class _RoundEditorIconButton extends StatelessWidget {
+  const _RoundEditorIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    super.key,
+  });
+
+  final IconData icon;
+  final String tooltip;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      elevation: 10,
-      shadowColor: const Color(0x22000000),
-      borderRadius: BorderRadius.circular(999),
+    return Tooltip(
+      message: tooltip,
       child: InkWell(
+        borderRadius: BorderRadius.circular(12),
         onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.auto_awesome,
-                size: 16,
-                color: KaiweColors.projectPurple,
-              ),
-              const SizedBox(width: 7),
-              const Text(
-                'Edit with Kaiwe AI',
-                style: TextStyle(fontSize: 13, color: KaiweColors.ink),
-              ),
-            ],
-          ),
+        child: SizedBox(
+          width: 24,
+          height: 26,
+          child: Icon(icon, size: 17, color: KaiweColors.mutedInk),
         ),
       ),
     );
   }
 }
 
-// ignore: unused_element
-class _BlockEditorActions extends StatelessWidget {
-  const _BlockEditorActions({
-    required this.editing,
-    required this.onEdit,
-    required this.onRender,
-    required this.onKaiweAi,
-  });
-
-  final bool editing;
-  final VoidCallback onEdit;
-  final VoidCallback onRender;
-  final VoidCallback? onKaiweAi;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(5),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: .94),
-        borderRadius: BorderRadius.circular(999),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x14000000),
-            blurRadius: 18,
-            offset: Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _TinyEditorAction(
-            label: editing ? 'Render' : 'Edit',
-            icon: editing ? Icons.visibility_outlined : Icons.edit_outlined,
-            onTap: editing ? onRender : onEdit,
-          ),
-          const SizedBox(width: 6),
-          _TinyEditorAction(
-            label: 'Edit with Kaiwe AI',
-            icon: Icons.auto_awesome,
-            onTap: onKaiweAi,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TinyEditorAction extends StatelessWidget {
-  const _TinyEditorAction({
-    required this.label,
-    required this.icon,
+class _EditorBlockRow extends StatelessWidget {
+  const _EditorBlockRow({
+    required this.block,
+    required this.isFocused,
+    required this.focusNode,
     required this.onTap,
+    required this.onChanged,
+    required this.onKeyEvent,
+    required this.onEditSelection,
+    this.aiDiff,
+    this.animatingAiDiff = false,
+    this.primaryController,
+    this.secondaryController,
+    this.promptController,
+    this.quizController,
+    super.key,
   });
 
-  final String label;
-  final IconData icon;
-  final VoidCallback? onTap;
+  final LessonBlock block;
+  final bool isFocused;
+  final FocusNode focusNode;
+  final TextEditingController? primaryController;
+  final TextEditingController? secondaryController;
+  final TextEditingController? promptController;
+  final _QuizQuestionControllers? quizController;
+  final VoidCallback onTap;
+  final VoidCallback onChanged;
+  final KeyEventResult Function(KeyEvent) onKeyEvent;
+  final ValueChanged<TextSelection> onEditSelection;
+  final _StudioBlockDiff? aiDiff;
+  final bool animatingAiDiff;
+
+  Widget _selectionMenu(BuildContext context, EditableTextState editable) {
+    final selection = editable.textEditingValue.selection;
+    return AdaptiveTextSelectionToolbar.buttonItems(
+      anchors: editable.contextMenuAnchors,
+      buttonItems: [
+        ...editable.contextMenuButtonItems,
+        if (selection.isValid && !selection.isCollapsed)
+          ContextMenuButtonItem(
+            label: 'Edit selection with Kaiwe AI',
+            onPressed: () {
+              editable.hideToolbar();
+              onEditSelection(selection);
+            },
+          ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(999),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF7F7F4),
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
+    return GestureDetector(
+      onTap: isFocused ? null : onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: _buildBlock(),
+      ),
+    );
+  }
+
+  Widget _buildBlock() {
+    return switch (block.type) {
+      LessonBlockType.heading => _headingBlock(27, 18),
+      LessonBlockType.heading2 => _headingBlock(23, 14),
+      LessonBlockType.heading3 => _headingBlock(18, 10),
+      LessonBlockType.paragraph => _paragraphBlock(),
+      LessonBlockType.bulletList => _listBlock(),
+      LessonBlockType.numberedList => _listBlock(),
+      LessonBlockType.highlight => _highlightBlock(),
+      LessonBlockType.definitions => _definitionsBlock(),
+      LessonBlockType.multipleChoice => _quizBlock(),
+      LessonBlockType.textInput ||
+      LessonBlockType.audioResponse ||
+      LessonBlockType.imageResponse => _responseBlock(),
+    };
+  }
+
+  Widget _wrapFocus({required Widget child}) {
+    if (!isFocused) return child;
+    return Focus(
+      focusNode: focusNode,
+      onKeyEvent: (_, event) => onKeyEvent(event),
+      child: child,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Heading — shared layout for view and edit
+  // ---------------------------------------------------------------------------
+
+  Widget _headingBlock(double fontSize, double topPad) {
+    final text = block.title ?? block.text ?? '';
+    return _wrapFocus(
+      child: Padding(
+        padding: EdgeInsets.only(top: topPad),
+        child: isFocused
+            ? TextField(
+                key: ValueKey('native-block-input-${block.id}'),
+                contextMenuBuilder: _selectionMenu,
+                controller: primaryController,
+                autofocus: true,
+                maxLines: null,
+                style: TextStyle(
+                  fontSize: fontSize,
+                  height: 1.15,
+                  fontWeight: FontWeight.w500,
+                ),
+                decoration: InputDecoration(
+                  border: InputBorder.none,
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
+                  hintText: 'Heading',
+                  hintStyle: TextStyle(
+                    color: KaiweColors.mutedInk.withValues(alpha: .4),
+                    fontSize: fontSize,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                onChanged: (_) => onChanged(),
+              )
+            : KaiweCourseText(
+                text.isEmpty ? 'Heading' : text,
+                style: TextStyle(
+                  color: text.isEmpty ? KaiweColors.mutedInk : null,
+                  fontSize: fontSize,
+                  height: 1.15,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Paragraph — shared layout
+  // ---------------------------------------------------------------------------
+
+  Widget _paragraphBlock() {
+    final text = block.text ?? '';
+    final title = block.title?.trim() ?? '';
+    return _wrapFocus(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 3),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, size: 15, color: KaiweColors.ink),
-            const SizedBox(width: 7),
-            Text(label, style: const TextStyle(fontSize: 12)),
+            if (title.isNotEmpty) ...[
+              if (isFocused)
+                TextField(
+                  controller: secondaryController,
+                  maxLines: null,
+                  style: const TextStyle(fontSize: 27, height: 1.2),
+                  decoration: const InputDecoration(
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                  onChanged: (_) => onChanged(),
+                )
+              else
+                KaiweCourseText(
+                  title,
+                  style: const TextStyle(fontSize: 27, height: 1.2),
+                ),
+              const SizedBox(height: 8),
+            ],
+            if (isFocused)
+              TextField(
+                key: ValueKey('native-block-input-${block.id}'),
+                contextMenuBuilder: _selectionMenu,
+                controller: primaryController,
+                autofocus: true,
+                maxLines: null,
+                style: const TextStyle(fontSize: 15, height: 1.55),
+                decoration: InputDecoration(
+                  border: InputBorder.none,
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
+                  hintText: "Type '/' for commands, or just start writing...",
+                  hintStyle: TextStyle(
+                    color: KaiweColors.mutedInk.withValues(alpha: .4),
+                  ),
+                ),
+                onChanged: (_) => onChanged(),
+              )
+            else
+              KaiweCourseText(
+                text.isEmpty ? 'Type / for blocks' : text,
+                style: TextStyle(
+                  color: text.isEmpty ? KaiweColors.mutedInk : null,
+                  fontSize: 15,
+                  height: 1.55,
+                ),
+              ),
           ],
         ),
       ),
     );
   }
-}
 
-class _EmptyMarkdownPreview extends StatelessWidget {
-  const _EmptyMarkdownPreview();
+  // ---------------------------------------------------------------------------
+  // Lists — shared layout
+  // ---------------------------------------------------------------------------
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 42),
-      child: const Text(
-        'Click to write lesson Markdown',
-        style: TextStyle(color: KaiweColors.mutedInk, fontSize: 15),
-      ),
-    );
-  }
-}
-
-class _RenderedMarkdownDocument extends StatelessWidget {
-  const _RenderedMarkdownDocument({
-    required this.segments,
-    required this.onAddQuiz,
-  });
-
-  final List<_MarkdownSegment> segments;
-  final VoidCallback onAddQuiz;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: _buildChildren(),
-    );
-  }
-
-  List<Widget> _buildChildren() {
-    final children = <Widget>[];
-    var index = 0;
-    var quizNumber = 1;
-    while (index < segments.length) {
-      final segment = segments[index];
-      if (segment.kind == _MarkdownSegmentKind.quiz) {
-        final quizSegments = <_MarkdownSegment>[];
-        while (index < segments.length &&
-            segments[index].kind == _MarkdownSegmentKind.quiz) {
-          quizSegments.add(segments[index]);
-          index++;
-        }
-        children.add(
-          _MarkdownQuizPanel(
-            quizzes: [
-              for (var i = 0; i < quizSegments.length; i++)
-                _CleanQuizBlock.fromMarkdown(
-                  quizSegments[i].body,
-                  number: quizNumber + i,
-                  showDivider: i < quizSegments.length - 1,
-                ),
-            ],
-            onAddQuiz: onAddQuiz,
-          ),
-        );
-        quizNumber += quizSegments.length;
-        continue;
-      }
-
-      children.add(switch (segment.kind) {
-        _MarkdownSegmentKind.markdown => _MarkdownContent(
-          markdown: segment.body,
-        ),
-        _MarkdownSegmentKind.highlight => _SoftCallout(
-          label: 'Highlight',
-          iconAsset: KaiweAssets.highlight,
-          body: segment.body,
-          background: const Color(0xFFEAF3FF),
-          accent: const Color(0xFF1F5D98),
-        ),
-        _MarkdownSegmentKind.description => _SoftCallout(
-          label: 'Description',
-          iconAsset: KaiweAssets.text,
-          body: segment.body,
-          background: const Color(0xFFF7F7F4),
-          accent: KaiweColors.ink,
-        ),
-        _MarkdownSegmentKind.summary => _SummaryBlock(markdown: segment.body),
-        _MarkdownSegmentKind.quiz => const SizedBox.shrink(),
-      });
-      index++;
-    }
-    return children;
-  }
-}
-
-class _MarkdownQuizPanel extends StatelessWidget {
-  const _MarkdownQuizPanel({required this.quizzes, required this.onAddQuiz});
-
-  final List<Widget> quizzes;
-  final VoidCallback onAddQuiz;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(top: 24, bottom: 36),
-      padding: const EdgeInsets.fromLTRB(56, 42, 56, 48),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF1F1EF),
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: const Color(0xFFE2E2DC)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Quiz',
-            style: TextStyle(
-              fontFamily: _BlockEditorState._contentFont,
-              fontSize: 26,
-              color: KaiweColors.ink,
-            ),
-          ),
-          const SizedBox(height: 28),
-          ...quizzes,
-          _AddQuizButton(onTap: onAddQuiz),
-        ],
-      ),
-    );
-  }
-}
-
-class _MarkdownContent extends StatelessWidget {
-  const _MarkdownContent({required this.markdown});
-
-  final String markdown;
-
-  @override
-  Widget build(BuildContext context) {
-    if (markdown.trim().isEmpty) return const SizedBox.shrink();
-    const bodyStyle = TextStyle(
-      fontFamily: 'DM Sans',
-      fontSize: 14,
-      height: 1.68,
-      color: KaiweColors.ink,
-    );
-    return GptMarkdownTheme(
-      gptThemeData: GptMarkdownThemeData(
-        brightness: Theme.of(context).brightness,
-        autoAddDividerLineAfterH1: false,
-        hrLineColor: const Color(0xFFE8E9E5),
-        h1: const TextStyle(
-          fontFamily: _BlockEditorState._contentFont,
-          fontSize: 35,
-          height: 1.12,
-          color: KaiweColors.ink,
-        ),
-        h2: const TextStyle(
-          fontFamily: _BlockEditorState._contentFont,
-          fontSize: 29,
-          height: 1.16,
-          color: KaiweColors.ink,
-        ),
-        h3: const TextStyle(
-          fontFamily: _BlockEditorState._contentFont,
-          fontSize: 24,
-          height: 1.18,
-          color: KaiweColors.ink,
-        ),
-        h4: const TextStyle(
-          fontFamily: _BlockEditorState._contentFont,
-          fontSize: 20,
-          height: 1.22,
-          color: KaiweColors.ink,
-        ),
-        h5: const TextStyle(
-          fontFamily: _BlockEditorState._contentFont,
-          fontSize: 17,
-          height: 1.24,
-          color: KaiweColors.ink,
-          fontStyle: FontStyle.italic,
-        ),
-        h6: const TextStyle(
-          fontFamily: _BlockEditorState._contentFont,
-          fontSize: 15,
-          height: 1.24,
-          color: KaiweColors.mutedInk,
-        ),
-      ),
-      child: DefaultTextStyle.merge(
-        style: bodyStyle,
-        child: KaiweCourseText(markdown, style: bodyStyle),
-      ),
-    );
-  }
-}
-
-class _SoftCallout extends StatelessWidget {
-  const _SoftCallout({
-    required this.label,
-    required this.iconAsset,
-    required this.body,
-    required this.background,
-    required this.accent,
-  });
-
-  final String label;
-  final String iconAsset;
-  final String body;
-  final Color background;
-  final Color accent;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 560,
-      constraints: const BoxConstraints(maxWidth: double.infinity),
-      margin: const EdgeInsets.only(top: 12, bottom: 28),
-      padding: const EdgeInsets.fromLTRB(22, 20, 28, 22),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SvgPicture.asset(iconAsset, width: 25),
-          const SizedBox(width: 18),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _listBlock() {
+    final items = (block.text ?? '').split('\n');
+    final isBullet = block.type == LessonBlockType.bulletList;
+    return _wrapFocus(
+      child: isFocused
+          ? Stack(
               children: [
-                Text(
-                  label.toUpperCase(),
-                  style: const TextStyle(
-                    fontSize: 10,
-                    letterSpacing: 6,
-                    color: KaiweColors.mutedInk,
+                Positioned.fill(
+                  child: _EditableListMarkers(
+                    controller: primaryController!,
+                    marker: (index) =>
+                        _listMarker(isBullet: isBullet, index: index),
                   ),
                 ),
-                const SizedBox(height: 8),
-                _MarkdownContent(markdown: body),
+                Padding(
+                  padding: const EdgeInsets.only(left: 26),
+                  child: TextField(
+                    key: ValueKey('native-block-input-${block.id}'),
+                    contextMenuBuilder: _selectionMenu,
+                    controller: primaryController,
+                    autofocus: true,
+                    maxLines: null,
+                    style: const TextStyle(fontSize: 15, height: 1.55),
+                    decoration: const InputDecoration(
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: EdgeInsets.zero,
+                      hintText: 'List item',
+                    ),
+                    onChanged: (_) => onChanged(),
+                  ),
+                ),
               ],
+            )
+          : Column(
+              children: aiDiff == null
+                  ? [
+                      for (var i = 0; i < items.length; i++)
+                        _listLine(items[i], i, isBullet),
+                    ]
+                  : [
+                      for (final item in _listItemDiffs(
+                        aiDiff!.before?.text,
+                        block.text ?? '',
+                      ))
+                        if (!item.removed || animatingAiDiff)
+                          _diffListLine(item, isBullet),
+                    ],
             ),
+    );
+  }
+
+  Widget _listLine(
+    String text,
+    int index,
+    bool isBullet, {
+    bool newText = false,
+  }) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      _listMarker(isBullet: isBullet, index: index),
+      Expanded(
+        child: KaiweCourseText(
+          text.isEmpty ? 'List item' : text,
+          style: TextStyle(
+            color: text.isEmpty
+                ? KaiweColors.mutedInk
+                : newText
+                ? const Color(0xFF285F46)
+                : null,
+            fontSize: 15,
+            height: 1.55,
+          ),
+        ),
+      ),
+    ],
+  );
+
+  Widget _diffListLine(_AiListItemDiff item, bool isBullet) {
+    if (item.removed) {
+      return _AiDiffMotion(
+        removed: true,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 26),
+          child: _removedText(item.before!),
+        ),
+      );
+    }
+    if (!item.edited && !item.added) {
+      return _listLine(item.after!, item.index, isBullet);
+    }
+    final marked = DecoratedBox(
+      key: ValueKey(
+        'ai-${item.added ? 'added' : 'edited'}-item-${block.id}-${item.index}',
+      ),
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        color: animatingAiDiff ? _aiAddedColor.withValues(alpha: .10) : null,
+        border: Border(
+          left: BorderSide(
+            color: item.added ? _aiAddedColor : _aiEditedColor,
+            width: 2,
+          ),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (animatingAiDiff && item.edited)
+            Padding(
+              padding: const EdgeInsets.only(left: 26),
+              child: _removedText(item.before!),
+            ),
+          _listLine(
+            item.after!,
+            item.index,
+            isBullet,
+            newText: animatingAiDiff,
           ),
         ],
       ),
     );
+    return animatingAiDiff && item.added
+        ? _AiDiffMotion(child: marked)
+        : marked;
   }
-}
 
-class _SummaryBlock extends StatelessWidget {
-  const _SummaryBlock({required this.markdown});
-
-  final String markdown;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 8, bottom: 30),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              SvgPicture.asset(KaiweAssets.textCapture, width: 25),
-              const SizedBox(width: 10),
-              const Text(
-                'Key Definitions/Summary',
-                style: TextStyle(
-                  fontFamily: _BlockEditorState._contentFont,
-                  fontSize: 25,
-                  height: 1.15,
-                  color: KaiweColors.ink,
+  Widget _listMarker({required bool isBullet, required int index}) {
+    return SizedBox(
+      width: 26,
+      child: isBullet
+          ? const Padding(
+              padding: EdgeInsets.only(top: 9),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: CircleAvatar(
+                  radius: 3,
+                  backgroundColor: KaiweColors.ink,
                 ),
               ),
-            ],
+            )
+          : Text(
+              '${index + 1}.',
+              style: const TextStyle(
+                fontSize: 15,
+                height: 1.55,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Highlight — shared container layout
+  // ---------------------------------------------------------------------------
+
+  Widget _highlightBlock() {
+    final text = block.text ?? '';
+    final title = block.title ?? 'Highlight';
+    final isEmpty = text.trim().isEmpty && title.trim().isEmpty && !isFocused;
+    if (isEmpty) return _emptyPlaceholder();
+    return _wrapFocus(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 18),
+        child: Container(
+          width: 630,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: KaiweColors.blueSoft,
+            borderRadius: BorderRadius.circular(10),
           ),
-          const SizedBox(height: 16),
-          _MarkdownContent(markdown: markdown),
-        ],
-      ),
-    );
-  }
-}
-
-class _CleanQuizBlock extends StatelessWidget {
-  const _CleanQuizBlock({
-    required this.number,
-    required this.question,
-    required this.options,
-    required this.correctIndexes,
-    required this.questionType,
-    required this.hint,
-    required this.showDivider,
-  });
-
-  factory _CleanQuizBlock.fromMarkdown(
-    String markdown, {
-    required int number,
-    required bool showDivider,
-  }) {
-    final lines = markdown.split(RegExp(r'\r?\n'));
-    var question = 'What should learners understand next?';
-    var hint = '';
-    var questionType = 'singleChoice';
-    var correctIndexes = <int>[0];
-    final options = <String>[];
-    for (final rawLine in lines) {
-      final line = rawLine.trim();
-      if (line.startsWith('question:')) {
-        question = line.substring('question:'.length).trim();
-      } else if (line.startsWith('type:')) {
-        questionType = line.substring('type:'.length).trim();
-      } else if (line.startsWith('hint:')) {
-        hint = line.substring('hint:'.length).trim();
-      } else if (line.startsWith('correct:')) {
-        correctIndexes = _parseCorrectIndexes(
-          line.substring('correct:'.length),
-        );
-      } else if (RegExp(r'^[-*]\s+').hasMatch(line)) {
-        options.add(line.replaceFirst(RegExp(r'^[-*]\s+'), '').trim());
-      } else if (line.isNotEmpty &&
-          question == 'What should learners understand next?') {
-        question = line;
-      }
-    }
-    return _CleanQuizBlock(
-      number: number,
-      question: question,
-      options: options.isEmpty
-          ? const ['Correct answer', 'Common misconception', 'Distractor']
-          : options,
-      correctIndexes: correctIndexes,
-      questionType: questionType,
-      hint: hint,
-      showDivider: showDivider,
-    );
-  }
-
-  final int number;
-  final String question;
-  final List<String> options;
-  final List<int> correctIndexes;
-  final String questionType;
-  final String hint;
-  final bool showDivider;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(top: number == 1 ? 18 : 30, bottom: 30),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 30,
-                height: 30,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: KaiweColors.ink,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  '$number',
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                ),
-              ),
-              const SizedBox(width: 72),
+              SvgPicture.asset(KaiweAssets.highlight, width: 30),
+              const SizedBox(width: 22),
               Expanded(
-                child: KaiweCourseText(
-                  question,
-                  style: const TextStyle(
-                    fontSize: 21,
-                    height: 1.28,
-                    color: KaiweColors.ink,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 30),
-              Icon(
-                Icons.auto_awesome,
-                size: 20,
-                color: KaiweColors.projectPurple,
+                child: isFocused
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          TextField(
+                            controller: secondaryController,
+                            style: const TextStyle(
+                              color: KaiweColors.blue,
+                              fontSize: 12,
+                              letterSpacing: 7,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            decoration: InputDecoration(
+                              border: InputBorder.none,
+                              isDense: true,
+                              contentPadding: EdgeInsets.zero,
+                              hintText: 'HIGHLIGHT',
+                              hintStyle: TextStyle(
+                                color: KaiweColors.blue.withValues(alpha: .45),
+                                letterSpacing: 7,
+                              ),
+                            ),
+                            onChanged: (_) => onChanged(),
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: primaryController,
+                            autofocus: true,
+                            maxLines: null,
+                            style: const TextStyle(
+                              color: KaiweColors.blue,
+                              fontSize: 15,
+                              height: 1.55,
+                            ),
+                            decoration: InputDecoration(
+                              border: InputBorder.none,
+                              isDense: true,
+                              contentPadding: EdgeInsets.zero,
+                              hintText: 'Important idea...',
+                              hintStyle: TextStyle(
+                                color: KaiweColors.blue.withValues(alpha: .45),
+                              ),
+                            ),
+                            onChanged: (_) => onChanged(),
+                          ),
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title.toUpperCase(),
+                            style: const TextStyle(
+                              color: KaiweColors.blue,
+                              fontSize: 12,
+                              letterSpacing: 7,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          KaiweCourseText(
+                            text,
+                            style: const TextStyle(
+                              color: KaiweColors.blue,
+                              fontSize: 15,
+                              height: 1.55,
+                            ),
+                          ),
+                        ],
+                      ),
               ),
             ],
           ),
-          const SizedBox(height: 22),
-          Padding(
-            padding: const EdgeInsets.only(left: 102),
-            child: Column(
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Definitions — shared layout
+  // ---------------------------------------------------------------------------
+
+  Widget _definitionsBlock() {
+    final isEmpty = block.items.isEmpty && !isFocused;
+    if (isEmpty) return _emptyPlaceholder();
+    return _wrapFocus(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 18),
+        child: isFocused
+            ? Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8F8F6),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.auto_awesome,
+                          size: 16,
+                          color: KaiweColors.ink,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: secondaryController,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            decoration: const InputDecoration(
+                              border: InputBorder.none,
+                              isDense: true,
+                              contentPadding: EdgeInsets.zero,
+                              hintText: 'Key Definitions/Summary',
+                            ),
+                            onChanged: (_) => onChanged(),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: primaryController,
+                      autofocus: true,
+                      maxLines: null,
+                      style: const TextStyle(fontSize: 15, height: 1.55),
+                      decoration: InputDecoration(
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.zero,
+                        hintText: 'Term – Definition (one per line)',
+                        hintStyle: TextStyle(
+                          color: KaiweColors.mutedInk.withValues(alpha: .4),
+                        ),
+                      ),
+                      onChanged: (_) => onChanged(),
+                    ),
+                  ],
+                ),
+              )
+            : _KeyDefinitionsSection(items: block.items),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Quiz — shared layout
+  // ---------------------------------------------------------------------------
+
+  Widget _quizBlock() {
+    final question = block.question;
+    if (question == null && quizController == null) {
+      return const SizedBox.shrink();
+    }
+    return _wrapFocus(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 18),
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: KaiweColors.cream,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: KaiweColors.line),
+          ),
+          child: isFocused && quizController != null
+              ? _EditableQuestionBlock(
+                  number: 1,
+                  controllers: quizController!,
+                  onChanged: onChanged,
+                  onRemove: null,
+                )
+              : _quizViewContent(question),
+        ),
+      ),
+    );
+  }
+
+  Widget _quizViewContent(QuestionBlock? question) {
+    if (question == null) return const Text('Quiz question');
+    const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        KaiweCourseText(
+          question.question,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 16),
+        for (var i = 0; i < question.options.length; i++)
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: i == question.correctIndex
+                  ? Colors.white
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
               children: [
-                for (var i = 0; i < options.length; i++)
-                  _QuizOptionRow(
-                    letter: String.fromCharCode(65 + i),
-                    text: options[i],
-                    selected: _normalizedCorrectIndexes.contains(i),
-                    multiSelect: questionType == 'multipleChoice',
-                  ),
-                if (hint.trim().isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 13,
-                        vertical: 9,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE7E7E4),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SvgPicture.asset(KaiweAssets.hint, width: 16),
-                          const SizedBox(width: 7),
-                          const Text('Hint', style: TextStyle(fontSize: 13)),
-                        ],
-                      ),
+                CircleAvatar(
+                  radius: 14,
+                  backgroundColor: i == question.correctIndex
+                      ? const Color(0xFF5BBE78)
+                      : Colors.white,
+                  child: Text(
+                    i < letters.length ? letters[i] : '${i + 1}',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: i == question.correctIndex
+                          ? Colors.white
+                          : KaiweColors.ink,
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: KaiweCourseText(
-                      hint,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        height: 1.45,
-                        color: Color(0xFF454743),
-                      ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: KaiweCourseText(
+                    question.options[i],
+                    style: TextStyle(
+                      color: i == question.correctIndex
+                          ? KaiweColors.green
+                          : KaiweColors.ink,
                     ),
                   ),
-                ],
+                ),
               ],
             ),
           ),
-          if (showDivider)
-            const Padding(
-              padding: EdgeInsets.only(top: 30, left: 102, right: 64),
-              child: Divider(color: Color(0xFFDADBD6), height: 1),
-            ),
+        if (question.hint.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Icon(
+                Icons.lightbulb_outline,
+                size: 16,
+                color: KaiweColors.mutedInk,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: KaiweCourseText(
+                  question.hint,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: KaiweColors.mutedInk,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ],
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Response prompts — shared container layout
+  // ---------------------------------------------------------------------------
+
+  Widget _responseBlock() {
+    final prompt = block.prompt ?? '';
+    final isEmpty = prompt.trim().isEmpty && !isFocused;
+    if (isEmpty) return _emptyPlaceholder();
+    final icon = switch (block.type) {
+      LessonBlockType.audioResponse => Icons.mic,
+      LessonBlockType.imageResponse => Icons.camera_alt_outlined,
+      _ => Icons.short_text,
+    };
+    return _wrapFocus(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 18),
+        child: Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            color: KaiweColors.greenSoft,
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, color: KaiweColors.green),
+              const SizedBox(width: 16),
+              Expanded(
+                child: isFocused
+                    ? TextField(
+                        controller: promptController,
+                        autofocus: true,
+                        maxLines: null,
+                        style: const TextStyle(fontSize: 15, height: 1.55),
+                        decoration: InputDecoration(
+                          border: InputBorder.none,
+                          isDense: true,
+                          contentPadding: EdgeInsets.zero,
+                          hintText: 'Learner prompt...',
+                          hintStyle: TextStyle(
+                            color: KaiweColors.green.withValues(alpha: .4),
+                          ),
+                        ),
+                        onChanged: (_) => onChanged(),
+                      )
+                    : KaiweCourseText(
+                        prompt.isEmpty ? 'Respond in your own words.' : prompt,
+                        style: const TextStyle(fontSize: 15, height: 1.55),
+                      ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  List<int> get _normalizedCorrectIndexes {
-    final valid = [
-      for (final index in correctIndexes)
-        if (index >= 0 && index < options.length) index,
-    ];
-    return valid.isEmpty ? [0] : valid;
-  }
+  // ---------------------------------------------------------------------------
+  // Empty placeholder — matches paragraph spacing
+  // ---------------------------------------------------------------------------
 
-  static List<int> _parseCorrectIndexes(String value) {
-    final indexes = [
-      for (final part in value.split(','))
-        if (int.tryParse(part.trim()) != null) int.parse(part.trim()),
-    ];
-    return indexes.isEmpty ? [0] : indexes;
+  Widget _emptyPlaceholder() {
+    if (isFocused) {
+      return _wrapFocus(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: TextField(
+            controller: primaryController,
+            autofocus: true,
+            maxLines: null,
+            style: const TextStyle(fontSize: 15, height: 1.55),
+            decoration: InputDecoration(
+              border: InputBorder.none,
+              isDense: true,
+              contentPadding: EdgeInsets.zero,
+              hintText: "Type '/' for commands, or just start writing...",
+              hintStyle: TextStyle(
+                color: KaiweColors.mutedInk.withValues(alpha: .4),
+              ),
+            ),
+            onChanged: (_) => onChanged(),
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text(
+        "Type '/' for commands, or just start writing...",
+        style: TextStyle(
+          color: KaiweColors.mutedInk,
+          fontSize: 15,
+          height: 1.55,
+        ),
+      ),
+    );
   }
 }
 
-class _QuizOptionRow extends StatelessWidget {
-  const _QuizOptionRow({
-    required this.letter,
-    required this.text,
-    required this.selected,
-    required this.multiSelect,
-  });
+// ---------------------------------------------------------------------------
+// _SlashMenuOverlay — floating command palette
+// ---------------------------------------------------------------------------
 
-  final String letter;
-  final String text;
-  final bool selected;
-  final bool multiSelect;
+extension on RenderObject {
+  RenderEditable? getDescendantEditable() {
+    if (this is RenderEditable) return this as RenderEditable;
+    RenderEditable? result;
+    visitChildren((child) => result ??= child.getDescendantEditable());
+    return result;
+  }
+}
+
+class _EditableListMarkers extends StatelessWidget {
+  const _EditableListMarkers({required this.controller, required this.marker});
+
+  final TextEditingController controller;
+  final Widget Function(int) marker;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-      decoration: BoxDecoration(
-        color: selected ? Colors.white : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: selected ? const Color(0xFFE7E7E2) : Colors.transparent,
-        ),
+    return IgnorePointer(
+      child: ValueListenableBuilder<TextEditingValue>(
+        valueListenable: controller,
+        builder: (context, value, _) {
+          final items = value.text.split('\n');
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < items.length; i++)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    marker(i),
+                    Expanded(
+                      child: Text(
+                        items[i].isEmpty ? ' ' : items[i],
+                        style: const TextStyle(
+                          fontSize: 15,
+                          height: 1.55,
+                          color: Colors.transparent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          );
+        },
       ),
-      child: Row(
+    );
+  }
+}
+
+class _SlashMenuOverlay extends StatelessWidget {
+  const _SlashMenuOverlay({
+    required this.position,
+    required this.commands,
+    required this.selectedIndex,
+    required this.onSelected,
+    required this.onDismiss,
+  });
+
+  final Offset position;
+  final List<_SlashCommandDef> commands;
+  final int selectedIndex;
+  final ValueChanged<_EditorCommand> onSelected;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    if (commands.isEmpty) return const SizedBox.shrink();
+    final viewport = MediaQuery.sizeOf(context);
+    final menuHeight = (viewport.height - 32).clamp(240.0, 520.0).toDouble();
+    final maxLeft = viewport.width > 412 ? viewport.width - 396 : 16.0;
+    final maxTop = viewport.height - menuHeight - 16;
+    final menuLeft = position.dx.clamp(16.0, maxLeft).toDouble();
+    final menuTop = position.dy.clamp(16.0, maxTop).toDouble();
+
+    final grouped = <String, List<(int, _SlashCommandDef)>>{};
+    for (var i = 0; i < commands.length; i++) {
+      grouped.putIfAbsent(commands[i].category, () => []);
+      grouped[commands[i].category]!.add((i, commands[i]));
+    }
+
+    return SizedBox.expand(
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          Container(
-            width: 30,
-            height: 30,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: selected ? const Color(0xFF67C783) : Colors.transparent,
-              shape: multiSelect ? BoxShape.rectangle : BoxShape.circle,
-              borderRadius: multiSelect ? BorderRadius.circular(8) : null,
-              border: selected
-                  ? null
-                  : Border.all(color: KaiweColors.ink.withValues(alpha: .75)),
-            ),
-            child: Text(
-              letter,
-              style: TextStyle(
-                color: selected ? Colors.white : KaiweColors.ink,
-                fontSize: 13,
-              ),
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: onDismiss,
             ),
           ),
-          const SizedBox(width: 18),
-          Expanded(
-            child: KaiweCourseText(
-              text,
-              style: TextStyle(
-                color: selected ? KaiweColors.green : KaiweColors.ink,
-                fontSize: 15,
-                height: 1.35,
+          Positioned(
+            left: menuLeft,
+            top: menuTop,
+            child: Material(
+              key: const ValueKey('native-block-command-menu'),
+              elevation: 0,
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              child: Container(
+                width: 380,
+                constraints: BoxConstraints(maxHeight: menuHeight),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFE2E3DE)),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x18000000),
+                      blurRadius: 24,
+                      offset: Offset(0, 12),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final entry in grouped.entries) ...[
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+                            child: Text(
+                              entry.key,
+                              style: const TextStyle(
+                                color: KaiweColors.mutedInk,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          for (final (index, cmd) in entry.value)
+                            _SlashMenuItem(
+                              command: cmd,
+                              isSelected: index == selectedIndex,
+                              onTap: () => onSelected(cmd.command),
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -1204,487 +2150,68 @@ class _QuizOptionRow extends StatelessWidget {
   }
 }
 
-class _AddQuizButton extends StatelessWidget {
-  const _AddQuizButton({required this.onTap});
+class _SlashMenuItem extends StatefulWidget {
+  const _SlashMenuItem({
+    required this.command,
+    required this.isSelected,
+    required this.onTap,
+  });
 
+  final _SlashCommandDef command;
+  final bool isSelected;
   final VoidCallback onTap;
 
   @override
+  State<_SlashMenuItem> createState() => _SlashMenuItemState();
+}
+
+class _SlashMenuItemState extends State<_SlashMenuItem> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    return Center(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
+    final highlighted = widget.isSelected || _hovered;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
         child: Container(
-          width: 42,
           height: 42,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: Colors.white,
-            shape: BoxShape.circle,
-            border: Border.all(color: const Color(0xFFDADBD6)),
+            color: highlighted ? const Color(0xFFF0F0EE) : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
           ),
-          child: const Icon(Icons.add, size: 22, color: KaiweColors.ink),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 26,
+                child: Icon(
+                  widget.command.icon,
+                  size: 17,
+                  color: KaiweColors.mutedInk,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  widget.command.label,
+                  style: const TextStyle(fontSize: 14),
+                ),
+              ),
+              if (widget.command.shortcut != null)
+                Text(
+                  widget.command.shortcut!,
+                  style: const TextStyle(
+                    color: KaiweColors.mutedInk,
+                    fontSize: 13,
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
-  }
-}
-
-enum _MarkdownSegmentKind { markdown, highlight, description, summary, quiz }
-
-class _MarkdownSegment {
-  const _MarkdownSegment({required this.kind, required this.body});
-
-  final _MarkdownSegmentKind kind;
-  final String body;
-
-  static List<_MarkdownSegment> parse(String source) {
-    final segments = <_MarkdownSegment>[];
-    final markdownBuffer = StringBuffer();
-    final lines = _sanitizeMarkdown(source).split('\n');
-    var index = 0;
-
-    void flushMarkdown() {
-      final value = markdownBuffer.toString().trim();
-      if (value.isNotEmpty) {
-        segments.add(
-          _MarkdownSegment(kind: _MarkdownSegmentKind.markdown, body: value),
-        );
-      }
-      markdownBuffer.clear();
-    }
-
-    while (index < lines.length) {
-      final marker = RegExp(
-        r'^::(highlight|description|summary|quiz)\s*$',
-      ).firstMatch(lines[index].trim());
-      if (marker == null) {
-        markdownBuffer.writeln(lines[index]);
-        index++;
-        continue;
-      }
-
-      flushMarkdown();
-      final kindName = marker.group(1)!;
-      final body = <String>[];
-      index++;
-      while (index < lines.length && lines[index].trim() != '::') {
-        body.add(lines[index]);
-        index++;
-      }
-      if (index < lines.length) index++;
-      segments.add(
-        _MarkdownSegment(
-          kind: switch (kindName) {
-            'highlight' => _MarkdownSegmentKind.highlight,
-            'description' => _MarkdownSegmentKind.description,
-            'summary' => _MarkdownSegmentKind.summary,
-            'quiz' => _MarkdownSegmentKind.quiz,
-            _ => _MarkdownSegmentKind.markdown,
-          },
-          body: body.join('\n').trim(),
-        ),
-      );
-    }
-
-    flushMarkdown();
-    return segments;
-  }
-
-  static String _sanitizeMarkdown(String source) {
-    return source
-        .replaceAll('\r\n', '\n')
-        .split('\n')
-        .map((line) {
-          var cleaned = line.replaceAll(r'\#', '#').replaceAll(r'\$', r'$');
-          cleaned = _stripPlaceholderDollarTokens(cleaned);
-          cleaned = cleaned.replaceFirst(
-            RegExp(r'^(\s*(?:[-*]|\d+\.)\s*)\$1[:\s]+'),
-            r'$1',
-          );
-          cleaned = cleaned.replaceFirst(RegExp(r'^\s*\$1\s*$'), '');
-          cleaned = cleaned.replaceFirst(
-            RegExp(r'^\s*hash\s+one\s+', caseSensitive: false),
-            '# ',
-          );
-          return cleaned;
-        })
-        .where((line) => line.trim() != r'$1')
-        .join('\n');
-  }
-
-  static String _stripPlaceholderDollarTokens(String line) {
-    var cleaned = line.replaceAll(RegExp(r'^\s*\$1:\s*'), '');
-    cleaned = cleaned.replaceAll(RegExp(r'\$1\s+(?=\()'), '');
-    cleaned = cleaned.replaceAllMapped(
-      RegExp(r'([:;,]\s*)\$1(?=,|\s+and|\s+or|[.;:]|$)'),
-      (match) => match.group(1) ?? '',
-    );
-    cleaned = cleaned.replaceAllMapped(
-      RegExp(
-        r'\b(a|an|the|called|into|as|is|are|means|mean)\s+\$[A-Za-z0-9]+(?=[\s.,;:!?)]|$)',
-        caseSensitive: false,
-      ),
-      (match) => match.group(1) ?? '',
-    );
-    cleaned = cleaned.replaceAll(RegExp(r'\s+([.,;:!?])'), r'$1');
-    cleaned = cleaned.replaceAll(RegExp(r'\s{2,}'), ' ');
-    return cleaned;
-  }
-}
-
-class _KaiweMarkdownParseResult {
-  const _KaiweMarkdownParseResult({required this.blocks});
-
-  final List<LessonBlock> blocks;
-}
-
-class _KaiweMarkdownCodec {
-  const _KaiweMarkdownCodec._();
-
-  static String encode(
-    List<LessonBlock> blocks, {
-    required String lessonTitle,
-  }) {
-    final normalizedTitle = _normalizeTitle(lessonTitle);
-    return [
-      for (var index = 0; index < blocks.length; index++)
-        if (!_isDuplicateTitleBlock(blocks[index], normalizedTitle, index))
-          _encodeBlock(blocks[index]),
-    ].where((value) => value.isNotEmpty).join('\n\n');
-  }
-
-  static String _encodeBlock(LessonBlock block) {
-    return switch (block.type) {
-      LessonBlockType.heading => '# ${block.title ?? block.text ?? ''}',
-      LessonBlockType.heading2 => '## ${block.title ?? block.text ?? ''}',
-      LessonBlockType.heading3 => '### ${block.title ?? block.text ?? ''}',
-      LessonBlockType.paragraph => _encodeParagraph(block),
-      LessonBlockType.bulletList =>
-        (block.text ?? '')
-            .split(RegExp(r'\r?\n'))
-            .where((line) => line.trim().isNotEmpty)
-            .map((line) => '- ${line.trim()}')
-            .join('\n'),
-      LessonBlockType.numberedList => _encodeNumberedList(block),
-      LessonBlockType.highlight => '::highlight\n${block.text ?? ''}\n::',
-      LessonBlockType.definitions => _encodeSummary(block),
-      LessonBlockType.multipleChoice => _encodeQuiz(block),
-      LessonBlockType.textInput ||
-      LessonBlockType.audioResponse ||
-      LessonBlockType.imageResponse =>
-        '::description\n${block.prompt ?? ''}\n::',
-    };
-  }
-
-  static String _encodeParagraph(LessonBlock block) {
-    final title = block.title?.trim();
-    final text = block.text?.trim() ?? '';
-    if (title == null || title.isEmpty) return text;
-    return '## $title\n\n$text'.trim();
-  }
-
-  static String _encodeNumberedList(LessonBlock block) {
-    final lines = (block.text ?? '')
-        .split(RegExp(r'\r?\n'))
-        .where((line) => line.trim().isNotEmpty)
-        .toList();
-    return [
-      for (var i = 0; i < lines.length; i++) '${i + 1}. ${lines[i].trim()}',
-    ].join('\n');
-  }
-
-  static String _encodeSummary(LessonBlock block) {
-    final buffer = StringBuffer('::summary');
-    for (final entry in block.items.entries) {
-      buffer
-        ..writeln()
-        ..write('**${entry.key}** - ${entry.value}');
-    }
-    buffer.write('\n::');
-    return buffer.toString();
-  }
-
-  static String _encodeQuiz(LessonBlock block) {
-    final q = block.question;
-    if (q == null) return '';
-    final correctIndexes = q.correctIndexes.isEmpty
-        ? [q.correctIndex]
-        : q.correctIndexes;
-    final buffer = StringBuffer('::quiz');
-    buffer
-      ..writeln()
-      ..writeln('question: ${q.question}')
-      ..writeln('type: ${q.questionType}')
-      ..writeln('correct: ${correctIndexes.join(',')}');
-    if (q.hint.trim().isNotEmpty) buffer.writeln('hint: ${q.hint}');
-    for (final option in q.options) {
-      buffer.writeln('- $option');
-    }
-    buffer.write('::');
-    return buffer.toString();
-  }
-
-  static _KaiweMarkdownParseResult decode(
-    String source, {
-    required List<LessonBlock> previousBlocks,
-    required String lessonTitle,
-  }) {
-    final blocks = <LessonBlock>[];
-    final counters = <LessonBlockType, int>{};
-
-    String stableId(LessonBlockType type, String prefix) {
-      final index = counters.update(
-        type,
-        (value) => value + 1,
-        ifAbsent: () => 0,
-      );
-      final matches = previousBlocks
-          .where((block) => block.type == type)
-          .toList();
-      if (index < matches.length) return matches[index].id;
-      return '$prefix-${DateTime.now().microsecondsSinceEpoch}-$index';
-    }
-
-    final sanitizedSource = _MarkdownSegment._sanitizeMarkdown(source);
-    for (final segment in _MarkdownSegment.parse(sanitizedSource)) {
-      switch (segment.kind) {
-        case _MarkdownSegmentKind.markdown:
-          blocks.addAll(_decodeMarkdownBlocks(segment.body, stableId));
-        case _MarkdownSegmentKind.highlight:
-          blocks.add(
-            LessonBlock(
-              id: stableId(LessonBlockType.highlight, 'highlight'),
-              type: LessonBlockType.highlight,
-              title: 'Highlight',
-              text: segment.body.trim(),
-            ),
-          );
-        case _MarkdownSegmentKind.description:
-          blocks.add(
-            LessonBlock(
-              id: stableId(LessonBlockType.textInput, 'response'),
-              type: LessonBlockType.textInput,
-              prompt: segment.body.trim(),
-            ),
-          );
-        case _MarkdownSegmentKind.summary:
-          blocks.add(
-            LessonBlock(
-              id: stableId(LessonBlockType.definitions, 'summary'),
-              type: LessonBlockType.definitions,
-              title: 'Key Definitions/Summary',
-              items: _parseSummary(segment.body),
-            ),
-          );
-        case _MarkdownSegmentKind.quiz:
-          final id = stableId(LessonBlockType.multipleChoice, 'quiz');
-          blocks.add(
-            LessonBlock(
-              id: id,
-              type: LessonBlockType.multipleChoice,
-              question: _parseQuiz(id, segment.body),
-            ),
-          );
-      }
-    }
-
-    final normalizedTitle = _normalizeTitle(lessonTitle);
-    if (blocks.isNotEmpty &&
-        _isDuplicateTitleBlock(blocks.first, normalizedTitle, 0)) {
-      blocks.removeAt(0);
-    }
-
-    return _KaiweMarkdownParseResult(blocks: blocks);
-  }
-
-  static bool _isDuplicateTitleBlock(
-    LessonBlock block,
-    String normalizedTitle,
-    int index,
-  ) {
-    if (index != 0 || normalizedTitle.isEmpty) return false;
-    final isHeading =
-        block.type == LessonBlockType.heading ||
-        block.type == LessonBlockType.heading2 ||
-        block.type == LessonBlockType.heading3;
-    if (!isHeading) return false;
-    return _normalizeTitle(block.title ?? block.text ?? '') == normalizedTitle;
-  }
-
-  static String _normalizeTitle(String value) {
-    return value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-  }
-
-  static List<LessonBlock> _decodeMarkdownBlocks(
-    String source,
-    String Function(LessonBlockType type, String prefix) stableId,
-  ) {
-    final blocks = <LessonBlock>[];
-    final lines = _MarkdownSegment._sanitizeMarkdown(source).split('\n');
-    var index = 0;
-
-    while (index < lines.length) {
-      final trimmed = lines[index].trim();
-      if (trimmed.isEmpty) {
-        index++;
-        continue;
-      }
-
-      final heading = RegExp(r'^(#{1,5})\s+(.+)$').firstMatch(trimmed);
-      if (heading != null) {
-        final level = heading.group(1)!.length;
-        final text = heading.group(2)!.trim();
-        final type = switch (level) {
-          1 => LessonBlockType.heading,
-          2 => LessonBlockType.heading2,
-          3 => LessonBlockType.heading3,
-          _ => LessonBlockType.paragraph,
-        };
-        blocks.add(
-          LessonBlock(
-            id: stableId(
-              type,
-              type == LessonBlockType.paragraph ? 'paragraph' : 'heading',
-            ),
-            type: type,
-            title: type == LessonBlockType.paragraph ? null : text,
-            text: type == LessonBlockType.paragraph ? trimmed : text,
-          ),
-        );
-        index++;
-        continue;
-      }
-
-      if (RegExp(r'^[-*]\s+').hasMatch(trimmed)) {
-        final items = <String>[];
-        while (index < lines.length &&
-            RegExp(r'^[-*]\s+').hasMatch(lines[index].trim())) {
-          items.add(lines[index].trim().replaceFirst(RegExp(r'^[-*]\s+'), ''));
-          index++;
-        }
-        blocks.add(
-          LessonBlock(
-            id: stableId(LessonBlockType.bulletList, 'list'),
-            type: LessonBlockType.bulletList,
-            text: items.join('\n'),
-          ),
-        );
-        continue;
-      }
-
-      if (RegExp(r'^\d+\.\s+').hasMatch(trimmed)) {
-        final items = <String>[];
-        while (index < lines.length &&
-            RegExp(r'^\d+\.\s+').hasMatch(lines[index].trim())) {
-          items.add(lines[index].trim().replaceFirst(RegExp(r'^\d+\.\s+'), ''));
-          index++;
-        }
-        blocks.add(
-          LessonBlock(
-            id: stableId(LessonBlockType.numberedList, 'list'),
-            type: LessonBlockType.numberedList,
-            text: items.join('\n'),
-          ),
-        );
-        continue;
-      }
-
-      final paragraph = <String>[];
-      while (index < lines.length) {
-        final current = lines[index].trim();
-        if (current.isEmpty ||
-            RegExp(r'^(#{1,5})\s+').hasMatch(current) ||
-            RegExp(r'^[-*]\s+').hasMatch(current) ||
-            RegExp(r'^\d+\.\s+').hasMatch(current)) {
-          break;
-        }
-        paragraph.add(lines[index]);
-        index++;
-      }
-      if (paragraph.isNotEmpty) {
-        blocks.add(
-          LessonBlock(
-            id: stableId(LessonBlockType.paragraph, 'paragraph'),
-            type: LessonBlockType.paragraph,
-            text: paragraph.join('\n').trim(),
-          ),
-        );
-      } else {
-        index++;
-      }
-    }
-    return blocks;
-  }
-
-  static Map<String, String> _parseSummary(String source) {
-    final items = <String, String>{};
-    for (final line in source.split(RegExp(r'\r?\n'))) {
-      final match = RegExp(
-        r'^\*\*(.+?)\*\*\s*[-–]\s*(.+)$',
-      ).firstMatch(line.trim());
-      if (match != null) {
-        items[match.group(1)!.trim()] = match.group(2)!.trim();
-      }
-    }
-    if (items.isEmpty && source.trim().isNotEmpty) {
-      items['Summary'] = source.trim();
-    }
-    return items;
-  }
-
-  static QuestionBlock _parseQuiz(String blockId, String source) {
-    var question = 'What should learners understand next?';
-    var hint = '';
-    var questionType = 'singleChoice';
-    var correctIndexes = <int>[0];
-    final options = <String>[];
-    for (final rawLine in source.split(RegExp(r'\r?\n'))) {
-      final line = rawLine.trim();
-      if (line.startsWith('question:')) {
-        question = line.substring('question:'.length).trim();
-      } else if (line.startsWith('type:')) {
-        questionType = line.substring('type:'.length).trim();
-      } else if (line.startsWith('hint:')) {
-        hint = line.substring('hint:'.length).trim();
-      } else if (line.startsWith('correct:')) {
-        correctIndexes = _parseCorrectIndexes(
-          line.substring('correct:'.length),
-        );
-      } else if (RegExp(r'^[-*]\s+').hasMatch(line)) {
-        options.add(line.replaceFirst(RegExp(r'^[-*]\s+'), '').trim());
-      }
-    }
-    if (options.isEmpty) {
-      options.addAll(const [
-        'Correct answer',
-        'Common misconception',
-        'Distractor',
-      ]);
-    }
-    return QuestionBlock(
-      id: '$blockId-question',
-      question: question,
-      options: options,
-      optionIds: [
-        for (var i = 0; i < options.length; i++)
-          '$blockId-question-option-${i + 1}',
-      ],
-      correctIndex: correctIndexes.first.clamp(0, options.length - 1),
-      questionType: questionType,
-      correctIndexes: [
-        for (final index in correctIndexes)
-          if (index >= 0 && index < options.length) index,
-      ],
-      hint: hint,
-    );
-  }
-
-  static List<int> _parseCorrectIndexes(String value) {
-    final indexes = [
-      for (final part in value.split(','))
-        if (int.tryParse(part.trim()) != null) int.parse(part.trim()),
-    ];
-    return indexes.isEmpty ? [0] : indexes;
   }
 }

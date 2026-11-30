@@ -44,7 +44,7 @@ part '../widgets/draft_export_modal.dart';
 part '../widgets/draft_lesson_cards.dart';
 part '../widgets/draft_editor_controls.dart';
 part '../widgets/block_editor.dart';
-part '../widgets/legacy_block_editor.dart';
+part '../widgets/studio_ai_editing.dart';
 
 class DraftEditorScreen extends StatefulWidget {
   const DraftEditorScreen({
@@ -66,37 +66,6 @@ class DraftEditorScreen extends StatefulWidget {
 
   @override
   State<DraftEditorScreen> createState() => _DraftEditorScreenState();
-}
-
-class _KaiweAiOpenButton extends StatelessWidget {
-  const _KaiweAiOpenButton({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      elevation: 14,
-      shadowColor: const Color(0x26000000),
-      shape: const CircleBorder(),
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: SizedBox(
-          width: 58,
-          height: 58,
-          child: Center(
-            child: Icon(
-              Icons.auto_awesome,
-              size: 25,
-              color: KaiweColors.projectPurple,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _DraftEditorScreenState extends State<DraftEditorScreen>
@@ -123,7 +92,10 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
   bool _suppressChromeReaction = false;
   int _anchorScrollRequestId = 0;
   static const _learnCodec = LearnCodec();
-  bool _showKaiweAiSidebar = false;
+  _BlockEditorState? _aiEditor;
+  KaiweAiEditTarget? _aiTarget;
+  bool _showAi = false;
+  int _aiFocusRequest = 0;
   static const courseEditorScrollSafePadding = 44.0;
 
   bool get _isSamplePackage =>
@@ -216,138 +188,115 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
       backgroundColor: KaiweColors.paper,
       body: LayoutBuilder(
         builder: (context, viewport) {
-          final showSideChat =
-              editMode && _showKaiweAiSidebar && viewport.maxWidth >= 1100;
-          const sideChatWidth = 376.0;
-          const sideChatGap = 54.0;
-          final bodyRail = _heroContentRailFor(viewport.maxWidth);
-          final sidebarTop = _kaiweAiSidebarTop(editMode ? 46 : 24);
-          final sidebarBottom = 24.0 + MediaQuery.paddingOf(context).bottom;
-          final sideChatHeight =
-              (viewport.maxHeight - sidebarTop - sidebarBottom).clamp(
-                360.0,
-                viewport.maxHeight,
-              );
+          final editor = _aiEditor;
+          final target = _aiTarget;
+          final hasPanel = editMode && editor != null && target != null;
+          final showPanel = hasPanel && _showAi;
+          final docked = viewport.maxWidth >= 900;
+          final panelWidth = (viewport.maxWidth * .28).clamp(290.0, 370.0);
+          final documentWidth = showPanel && docked
+              ? viewport.maxWidth - panelWidth
+              : viewport.maxWidth;
+          final bodyRail = _heroContentRailFor(documentWidth);
           return Stack(
             children: [
-              NotificationListener<UserScrollNotification>(
-                onNotification: _handleUserScroll,
-                child: CustomScrollView(
-                  controller: _scrollController,
-                  slivers: [
-                    SliverPersistentHeader(
-                      pinned: true,
-                      delegate: CourseHeroHeaderDelegate(
-                        course: StudioCourse.fromLearnPackage(package),
-                        editMode: editMode,
-                        activeTab: activeTab,
-                        tabs: tabs,
-                        editProgress: editMode ? _progress : null,
-                        moduleCount: package.course.lessons.length,
-                        showTopChrome: _showTopChrome,
-                        topChromeProgress: _topChromeController.value,
-                        topChromeLayoutProgress: _topChromeController.value,
-                        onBack: () => Navigator.of(context).pop(),
-                        onToggleMode: _setMode,
-                        onTabSelected: _selectTab,
-                        onDelete: _confirmDeleteCourse,
-                        onIconTap: _showCourseIconPicker,
-                        onDownload: () => unawaited(_showExportModal()),
-                      ),
-                    ),
-                    SliverToBoxAdapter(
-                      child: Container(
-                        color: KaiweColors.paper,
-                        padding: EdgeInsets.fromLTRB(
-                          bodyRail.left,
-                          editMode ? 46 : 24,
-                          (viewport.maxWidth - bodyRail.left - bodyRail.width)
-                              .clamp(0.0, double.infinity),
-                          180,
-                        ),
-                        child: LayoutBuilder(
-                          builder: (context, constraints) {
-                            final workspaceWidth = showSideChat
-                                ? (constraints.maxWidth -
-                                          sideChatWidth -
-                                          sideChatGap)
-                                      .clamp(0.0, constraints.maxWidth)
-                                : constraints.maxWidth;
-                            return SizedBox(
-                              width: workspaceWidth,
+              Positioned.fill(
+                right: showPanel && docked ? panelWidth : 0,
+                child: Stack(
+                  children: [
+                    NotificationListener<UserScrollNotification>(
+                      onNotification: _handleUserScroll,
+                      child: CustomScrollView(
+                        controller: _scrollController,
+                        slivers: [
+                          SliverPersistentHeader(
+                            pinned: true,
+                            delegate: CourseHeroHeaderDelegate(
+                              course: StudioCourse.fromLearnPackage(package),
+                              editMode: editMode,
+                              activeTab: activeTab,
+                              tabs: tabs,
+                              editProgress: editMode ? _progress : null,
+                              moduleCount: package.course.lessons.length,
+                              showTopChrome: _showTopChrome,
+                              topChromeProgress: _topChromeController.value,
+                              topChromeLayoutProgress:
+                                  _topChromeController.value,
+                              onBack: () => Navigator.of(context).pop(),
+                              onToggleMode: _setMode,
+                              onTabSelected: _selectTab,
+                              onDelete: _confirmDeleteCourse,
+                              onIconTap: _showCourseIconPicker,
+                              onDownload: () => unawaited(_showExportModal()),
+                            ),
+                          ),
+                          SliverToBoxAdapter(
+                            child: Container(
+                              color: KaiweColors.paper,
+                              padding: EdgeInsets.fromLTRB(
+                                bodyRail.left,
+                                editMode ? 46 : 24,
+                                (documentWidth - bodyRail.left - bodyRail.width)
+                                    .clamp(0.0, double.infinity),
+                                180,
+                              ),
                               child: _buildWorkspace(),
-                            );
-                          },
-                        ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
+                    if (!_isSamplePackage && !showPanel)
+                      Positioned(
+                        right: 31,
+                        bottom: 26,
+                        child: SafeArea(
+                          top: false,
+                          child: KaiweRoundIconButton(
+                            key: const ValueKey('course-revision-history'),
+                            onTap: _showCourseRevisionHistory,
+                            icon: Icons.history,
+                            size: 48,
+                            semanticLabel: 'Revision history',
+                            tooltip: 'Revision history',
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
-              if (!_isSamplePackage && !_showKaiweAiSidebar)
+              if (hasPanel)
                 Positioned(
-                  right: 31,
-                  bottom: editMode ? 96 : 26,
-                  child: SafeArea(
-                    top: false,
-                    child: KaiweRoundIconButton(
-                      key: const ValueKey('course-revision-history'),
-                      onTap: _showCourseRevisionHistory,
-                      icon: Icons.history,
-                      size: 48,
-                      semanticLabel: 'Revision history',
-                      tooltip: 'Revision history',
+                  top: docked ? 0 : MediaQuery.paddingOf(context).top + 12,
+                  right: 0,
+                  bottom: 0,
+                  width: docked
+                      ? panelWidth
+                      : panelWidth.clamp(0.0, viewport.maxWidth * .94),
+                  child: Offstage(
+                    offstage: !showPanel,
+                    child: TickerMode(
+                      enabled: showPanel,
+                      child: KaiweAiEditPanel(
+                        key: ObjectKey(editor),
+                        target: target,
+                        focusRequest: _aiFocusRequest,
+                        onSubmitted: (instruction, audioPath, token, history) =>
+                            editor._ai.submit(
+                              package,
+                              target,
+                              instruction,
+                              audioPath,
+                              token,
+                              history,
+                            ),
+                        onWholeLesson: target.blockId == null
+                            ? null
+                            : () =>
+                                  _openAi(editor, editor._ai.wholeLessonTarget),
+                        onClose: () => setState(() => _showAi = false),
+                      ),
                     ),
-                  ),
-                ),
-              if (editMode && !_showKaiweAiSidebar)
-                Positioned(
-                  right: 26,
-                  bottom: 26,
-                  child: SafeArea(
-                    top: false,
-                    child: _KaiweAiOpenButton(
-                      onTap: () => setState(() => _showKaiweAiSidebar = true),
-                    ),
-                  ),
-                ),
-              if (showSideChat)
-                Positioned(
-                  top: sidebarTop,
-                  right: (viewport.maxWidth - bodyRail.left - bodyRail.width)
-                      .clamp(24.0, double.infinity),
-                  width: sideChatWidth,
-                  height: sideChatHeight,
-                  child: KaiweAiEditPopup.panel(
-                    target: _courseKaiweAiTarget,
-                    onSubmitted: (instruction, audioPath, cancellationToken) =>
-                        _askContextualKaiweAi(
-                          _courseKaiweAiTarget,
-                          instruction,
-                          audioPath,
-                          cancellationToken,
-                        ),
-                    onApplyAction: _applyProposedCourseAction,
-                    onClose: () => setState(() => _showKaiweAiSidebar = false),
-                  ),
-                ),
-              if (editMode && _showKaiweAiSidebar && viewport.maxWidth < 1100)
-                Positioned(
-                  left: 18,
-                  right: 18,
-                  top: sidebarTop,
-                  height: sideChatHeight,
-                  child: KaiweAiEditPopup.panel(
-                    target: _courseKaiweAiTarget,
-                    onSubmitted: (instruction, audioPath, cancellationToken) =>
-                        _askContextualKaiweAi(
-                          _courseKaiweAiTarget,
-                          instruction,
-                          audioPath,
-                          cancellationToken,
-                        ),
-                    onApplyAction: _applyProposedCourseAction,
-                    onClose: () => setState(() => _showKaiweAiSidebar = false),
                   ),
                 ),
             ],
@@ -378,7 +327,9 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
             onStepChanged: _setStep,
             onStepCompleted: _completeStepAndAdvance,
             onModuleProgressChanged: _setModuleProgress,
-            onContextualKaiweAi: _askContextualKaiweAi,
+            onOpenAi: _openAi,
+            onShowAiBlock: _scrollToAiBlock,
+            onEditorClosed: _closeAiFor,
             step1Key: _step1Key,
             step2Key: _step2Key,
             step3Key: _step3Key,
@@ -397,6 +348,9 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
   }
 
   bool _handleUserScroll(UserScrollNotification notification) {
+    if (notification.direction != ScrollDirection.idle) {
+      _aiEditor?._ai.stopAnimation();
+    }
     final direction = notification.direction;
     final offset = notification.metrics.pixels;
     final heroCollapseComplete = _isHeroCollapseComplete(offset);
@@ -653,6 +607,15 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
     );
   }
 
+  Future<void> _scrollToAiBlock(GlobalKey key) async {
+    final request = ++_anchorScrollRequestId;
+    await _scrollToAnchorAfterLayout(
+      key,
+      requestId: request,
+      collapseTopUi: true,
+    );
+  }
+
   Future<void> _scrollToAnchorAfterLayout(
     GlobalKey key, {
     required int requestId,
@@ -663,7 +626,7 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
     }
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || requestId != _anchorScrollRequestId) return;
-    unawaited(_performAnchorScroll(key, requestId));
+    await _performAnchorScroll(key, requestId);
   }
 
   Future<void> _performAnchorScroll(GlobalKey key, int requestId) async {
@@ -684,30 +647,24 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
         viewport.getOffsetToReveal(targetRenderObject, 0).offset -
         _scrollTargetClearance();
     final position = _scrollController.position;
-    await _scrollController.animateTo(
-      targetOffset.clamp(position.minScrollExtent, position.maxScrollExtent),
-      duration: const Duration(milliseconds: 420),
-      curve: Curves.easeOutCubic,
+    final offset = targetOffset.clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
     );
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scrollController.jumpTo(offset);
+    } else {
+      await _scrollController.animateTo(
+        offset,
+        duration: const Duration(milliseconds: 360),
+        curve: Curves.easeOutCubic,
+      );
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && requestId == _anchorScrollRequestId) {
         _suppressChromeReaction = false;
       }
     });
-  }
-
-  double get _activeHeaderHeight {
-    if (!editMode) return CourseHeroHeader.collapsedHeroHeight;
-    return CourseHeroHeader.collapsedHeroHeight +
-        CourseHeroHeader.topChromeHeight *
-            _topChromeController.value.clamp(0.0, 1.0);
-  }
-
-  double _kaiweAiSidebarTop(double bodyTopPadding) {
-    if (!editMode) return 24;
-    final headerClearance = _activeHeaderHeight + 18;
-    final bodyStart = _expandedHeroHeight - _scrollOffset + bodyTopPadding;
-    return bodyStart > headerClearance ? bodyStart : headerClearance;
   }
 
   double _scrollTargetClearance() {
@@ -766,97 +723,24 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
     return (left: left, width: (right - left).clamp(0.0, double.infinity));
   }
 
-  KaiweAiEditTarget get _courseKaiweAiTarget => KaiweAiEditTarget(
-    kind: KaiweAiEditTargetKind.course,
-    label: package.course.title,
-    context: package.course.overview,
-  );
-
-  Future<void> _applyProposedCourseAction(KaiweAiEditAction action) async {
-    final aiAction = action.toAiEditAction();
-    if (aiAction == null) {
-      throw Exception('Kaiwe AI did not provide an editable course proposal.');
-    }
-    final nextPackage = _applyKaiweAiActions(
-      KaiweAiEditResponse(message: action.displayText, actions: [aiAction]),
-    );
-    if (_learnCodec.encodeCourse(nextPackage.course) ==
-        _learnCodec.encodeCourse(package.course)) {
-      throw Exception(
-        'Kaiwe AI proposed an edit, but it did not target anything in this course.',
-      );
-    }
-    final validation = const LearnValidator().validate(
-      nextPackage,
-      level: LearnValidationLevel.preview,
-    );
-    if (!validation.isValid) {
-      throw Exception(
-        validation.issues.map((issue) => issue.message).join(' '),
-      );
-    }
-    await _replacePackage(nextPackage);
+  void _openAi(_BlockEditorState editor, KaiweAiEditTarget target) {
+    setState(() {
+      _aiEditor = editor;
+      _aiTarget = target;
+      _showAi = true;
+      _aiFocusRequest++;
+    });
   }
 
-  Future<KaiweAiEditResponse> _askContextualKaiweAi(
-    KaiweAiEditTarget target,
-    String instruction,
-    String? audioPath,
-    InferenceCancellationToken cancellationToken,
-  ) async {
-    final services = KaiweScope.of(context);
-    final result = await services.editService.edit(
-      package: package,
-      instruction: instruction,
-      target: target,
-      audioAssetPath: audioPath,
-      cancellationToken: cancellationToken,
-    );
-    final hasMutatingAction = result.response.actions.any(_isMutatingAction);
-    if (!hasMutatingAction) return result.response;
-
-    final nextPackage = _applyKaiweAiActions(result.response);
-    final changed =
-        _learnCodec.encodeCourse(nextPackage.course) !=
-        _learnCodec.encodeCourse(package.course);
-    if (!changed &&
-        target.kind != KaiweAiEditTargetKind.selection &&
-        (target.markdownBlocks.isEmpty || target.markdown == null)) {
-      throw Exception(
-        'Kaiwe AI returned an edit action, but it did not target anything in this course.',
-      );
-    }
-    if (changed) {
-      final validation = const LearnValidator().validate(
-        nextPackage,
-        level: LearnValidationLevel.preview,
-      );
-      if (!validation.isValid) {
-        throw Exception(
-          validation.issues.map((issue) => issue.message).join(' '),
-        );
-      }
-      await _replacePackage(nextPackage);
-    }
-    return result.response;
-  }
-
-  LearnPackage _applyKaiweAiActions(KaiweAiEditResponse response) {
-    final services = KaiweScope.of(context);
-    var nextPackage = package;
-    for (final action in response.actions) {
-      nextPackage = services.actionApplier.apply(nextPackage, action);
-    }
-    return nextPackage;
-  }
-
-  bool _isMutatingAction(AiEditAction action) {
-    return switch (action.type) {
-      AiEditActionType.askQuestion ||
-      AiEditActionType.suggest ||
-      AiEditActionType.noAction => false,
-      _ => true,
-    };
+  void _closeAiFor(_BlockEditorState editor) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(editor, _aiEditor)) return;
+      setState(() {
+        _showAi = false;
+        _aiEditor = null;
+        _aiTarget = null;
+      });
+    });
   }
 
   Future<bool> _showExportModal() async {

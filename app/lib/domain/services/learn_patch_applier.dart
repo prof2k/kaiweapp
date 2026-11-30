@@ -11,7 +11,11 @@ class LearnPatchApplier {
 
   final LearnIdNormalizer _idNormalizer;
 
-  LearnPackage apply(LearnPackage package, LearnPatch patch) {
+  LearnPackage apply(
+    LearnPackage package,
+    LearnPatch patch, {
+    bool preserveExistingIds = false,
+  }) {
     final next = switch (patch.type) {
       LearnPatchType.updateCourseField => _updateCourseField(package, patch),
       LearnPatchType.updateLessonTitle => _updateLessonTitle(package, patch),
@@ -24,7 +28,10 @@ class LearnPatchApplier {
       LearnPatchType.updateQuizOption => _updateQuizOption(package, patch),
       LearnPatchType.populateLesson => _populateLesson(package, patch),
     };
-    return _idNormalizer.normalize(next);
+    return _idNormalizer.normalize(
+      next,
+      preserveExistingIds: preserveExistingIds,
+    );
   }
 
   LearnPackage _updateCourseField(LearnPackage package, LearnPatch patch) {

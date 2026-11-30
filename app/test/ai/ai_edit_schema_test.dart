@@ -24,6 +24,7 @@ void main() {
         'append_to_section',
         'update_quiz',
         'create_quiz',
+        'remove_block',
         'no_action',
       }),
     );

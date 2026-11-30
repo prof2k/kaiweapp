@@ -12,10 +12,18 @@ class AiEditActionApplier {
 
   final LearnPatchApplier _patchApplier;
 
-  LearnPackage apply(LearnPackage package, AiEditAction action) {
+  LearnPackage apply(
+    LearnPackage package,
+    AiEditAction action, {
+    bool preserveExistingIds = false,
+  }) {
     final patch = _patchFromAction(package, action);
     if (patch == null) return package;
-    return _patchApplier.apply(package, patch);
+    return _patchApplier.apply(
+      package,
+      patch,
+      preserveExistingIds: preserveExistingIds,
+    );
   }
 
   LearnPatch? _patchFromAction(LearnPackage package, AiEditAction action) {
@@ -180,9 +188,8 @@ class AiEditActionApplier {
       lessonId: lessonId,
       block: block,
       index: action.index,
-      position: action.index == null
-          ? LearnPatchPosition.end
-          : LearnPatchPosition.atIndex,
+      targetId: action.referenceId,
+      position: _positionFromAction(action),
     );
   }
 

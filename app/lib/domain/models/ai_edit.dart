@@ -16,6 +16,7 @@ class KaiweAiEditTarget {
     this.context,
     this.markdown,
     this.markdownBlocks = const [],
+    this.allowedBlockIds,
   });
 
   final KaiweAiEditTargetKind kind;
@@ -28,6 +29,7 @@ class KaiweAiEditTarget {
   final String? context;
   final String? markdown;
   final List<KaiweAiMarkdownBlockContext> markdownBlocks;
+  final List<String>? allowedBlockIds;
 
   Map<String, Object?> toJson() {
     return {
@@ -40,6 +42,7 @@ class KaiweAiEditTarget {
       if (selectionEnd != null) 'selectionEnd': selectionEnd,
       if (context != null) 'context': context,
       if (markdown != null) 'markdown': markdown,
+      if (allowedBlockIds != null) 'allowedBlockIds': allowedBlockIds,
       if (markdownBlocks.isNotEmpty)
         'markdownBlocks': [for (final block in markdownBlocks) block.toJson()],
     };
@@ -66,22 +69,11 @@ class KaiweAiMarkdownBlockContext {
   }
 }
 
-class KaiweAiEditMessage {
-  const KaiweAiEditMessage({
-    required this.role,
-    required this.text,
-    required this.timestamp,
-    this.audioPath,
-    this.route,
-    this.editActions = const [],
-  });
+class KaiweAiEditTurn {
+  const KaiweAiEditTurn(this.role, this.text);
 
   final String role;
   final String text;
-  final DateTime timestamp;
-  final String? audioPath;
-  final InferenceRoute? route;
-  final List<KaiweAiEditAction> editActions;
 }
 
 class KaiweAiEditResponse {
@@ -111,6 +103,7 @@ enum KaiweAiEditActionType {
   appendToSection,
   updateQuiz,
   createQuiz,
+  removeBlock,
   noAction,
 }
 
@@ -179,7 +172,8 @@ class KaiweAiEditAction {
       KaiweAiEditActionType.insertAfter ||
       KaiweAiEditActionType.appendToSection ||
       KaiweAiEditActionType.updateQuiz ||
-      KaiweAiEditActionType.createQuiz => true,
+      KaiweAiEditActionType.createQuiz ||
+      KaiweAiEditActionType.removeBlock => true,
       _ => false,
     };
   }
@@ -204,6 +198,7 @@ class KaiweAiEditAction {
         summary.isNotEmpty ? summary : 'Updated quiz content.',
       KaiweAiEditActionType.createQuiz =>
         summary.isNotEmpty ? summary : 'Created a quiz.',
+      KaiweAiEditActionType.removeBlock => _safeSummary('Removed block.'),
       KaiweAiEditActionType.noAction => message,
     };
     return value.trim().isEmpty ? 'Kaiwe AI responded.' : value.trim();
@@ -218,6 +213,10 @@ class KaiweAiEditAction {
       KaiweAiEditActionType.appendToSection => _appendAiAction(),
       KaiweAiEditActionType.updateQuiz => _updateQuizAiAction(),
       KaiweAiEditActionType.createQuiz => _createQuizAiAction(lesson),
+      KaiweAiEditActionType.removeBlock => AiEditAction(
+        type: AiEditActionType.removeContentBlock,
+        targetId: targetId,
+      ),
       _ => null,
     };
   }

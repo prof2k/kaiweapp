@@ -30,6 +30,7 @@ class KaiweAiEditController {
     KaiweAiEditTarget? target,
     String? audioAssetPath,
     InferenceCancellationToken? cancellationToken,
+    List<KaiweAiEditTurn> recentTurns = const [],
   }) async {
     final attachments = await _audioAttachments(audioAssetPath);
     final focused =
@@ -40,7 +41,19 @@ class KaiweAiEditController {
         prompt: '${_editPrompt(target)}\n\nTeacher instruction: $instruction',
         audioAssetPath: audioAssetPath,
         attachments: attachments,
-        context: _contextFor(package, target),
+        context: {
+          ..._contextFor(package, target),
+          if (recentTurns.isNotEmpty)
+            'recentConversation': [
+              for (final turn in recentTurns.reversed.take(8).toList().reversed)
+                {
+                  'role': turn.role,
+                  'text': turn.text.length > 800
+                      ? turn.text.substring(0, 800)
+                      : turn.text,
+                },
+            ],
+        },
         expectedSchema: _toolRegistry.fallbackSchema,
         validateStructured: (value) => _isValidResponse(value, package, target),
         purpose: focused ? 'ai_edit' : 'ai_edit_course',
@@ -130,7 +143,17 @@ class KaiweAiEditController {
                 'blockId': target.blockId,
                 'selectedText': target.selectedText,
               }
-            : target.toJson(),
+            : {
+                ...target.toJson(),
+                if (target.allowedBlockIds != null)
+                  'blocks': [
+                    for (final lesson in package.course.lessons)
+                      if (lesson.id == target.lessonId)
+                        for (final block in lesson.blocks)
+                          if (target.allowedBlockIds!.contains(block.id))
+                            block.toJson(),
+                  ],
+              },
       };
     }
     return {
@@ -140,8 +163,13 @@ class KaiweAiEditController {
   }
 
   String _editPrompt(KaiweAiEditTarget? target) {
-    final base =
-        'Choose exactly one Kaiwe edit action. Return JSON matching the response schema. Use the supplied course context and treat contextualTarget as the exact focus area. Do not expose ids or JSON to the teacher. Only mutate when the teacher clearly asks for a change. For feedback, clarification, or questions, use reply_to_user, ask_clarifying_question, propose_edit, or no_action. For edits, use target ids from editableTargets or contextualTarget.markdownBlocks and keep the change scoped.';
+    const base =
+        'Return one typed action. Apply clear requests and confirmations of a pending proposal from recentConversation. '
+        'For vague requests, offer one concrete propose_edit with proposedText and a valid targetId. '
+        'Use targetType block or selection for a replacement, or section with the insertion anchor ID for an addition. '
+        'For requested additions, use insert_after and the last relevant block ID in scope. '
+        'In list blocks, preserve unchanged items and return one unmarked item per line. '
+        'Answer questions directly. Keep teacher-facing messages short.';
     if (target == null) return base;
     return [
       base,
@@ -212,6 +240,7 @@ class KaiweAiEditController {
       'append_to_section',
       'update_quiz',
       'create_quiz',
+      'remove_block',
       'no_action',
     };
     return (action != null && kaiweAiActionNames.contains(action)) ||
@@ -358,10 +387,10 @@ class KaiweAiEditController {
         action.targetId.isEmpty ||
             _hasBlock(package, action.targetId) ||
             _hasLesson(package, action.targetId),
-      KaiweAiEditActionType.appendToSection => _hasLesson(
-        package,
-        action.sectionId,
-      ),
+      KaiweAiEditActionType.appendToSection =>
+        _hasLesson(package, action.sectionId) ||
+            _hasBlock(package, action.sectionId),
+      KaiweAiEditActionType.removeBlock => _hasBlock(package, action.targetId),
       KaiweAiEditActionType.updateQuiz =>
         _quizBlockIdForTarget(package, action.quizId) != null,
       KaiweAiEditActionType.createQuiz =>
