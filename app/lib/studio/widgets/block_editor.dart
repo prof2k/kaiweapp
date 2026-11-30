@@ -147,7 +147,11 @@ class _BlockEditorState extends State<_BlockEditor> {
   final _blockIds = LearnEditIdAllocator();
   late final TextEditingController _titleController;
   late final FocusNode _titleFocusNode;
+  late String _title;
   late List<LessonBlock> _blocks;
+  late String _lastParentSignature;
+  late String _savedTitle;
+  String? _lastEmittedSignature;
 
   final Map<String, FocusNode> _focusNodes = {};
   final Map<String, TextEditingController> _primaryControllers = {};
@@ -166,6 +170,7 @@ class _BlockEditorState extends State<_BlockEditor> {
   int _editRevision = 0;
   int _savedRevision = 0;
   Future<void>? _saveOperation;
+  bool _waitingToPop = false;
   final _undoStack = <LessonDraft>[];
   final _redoStack = <LessonDraft>[];
   late LessonDraft _historyHead;
@@ -177,6 +182,8 @@ class _BlockEditorState extends State<_BlockEditor> {
     super.initState();
     _titleController = TextEditingController(text: widget.lesson.title);
     _titleFocusNode = FocusNode();
+    _lastParentSignature = _lessonSignature(widget.lesson);
+    _savedTitle = widget.lesson.title;
     _syncFromLesson(widget.lesson);
     _historyHead = _snapshot();
   }
@@ -184,13 +191,23 @@ class _BlockEditorState extends State<_BlockEditor> {
   @override
   void didUpdateWidget(covariant _BlockEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_ai._savingAiEdit || _ownsLiveEditingState) return;
-    if (_lessonSignature(widget.lesson) !=
-        _lessonSignature(_lessonFromControllers())) {
-      _titleController.text = widget.lesson.title;
-      _syncFromLesson(widget.lesson);
-      _historyHead = _snapshot();
+    if (_ai._savingAiEdit || identical(widget.lesson, oldWidget.lesson)) return;
+    final incoming = _lessonSignature(widget.lesson);
+    if (incoming == _lastParentSignature ||
+        incoming == _lastEmittedSignature ||
+        incoming == _lessonSignature(oldWidget.lesson)) {
+      return;
     }
+
+    if (_hasPendingEdits) return;
+
+    _lastParentSignature = incoming;
+    if (incoming == _lessonSignature(currentLesson)) return;
+    _savedTitle = widget.lesson.title;
+    _syncFromLesson(widget.lesson);
+    _undoStack.clear();
+    _redoStack.clear();
+    _historyHead = _snapshot();
   }
 
   @override
@@ -221,6 +238,28 @@ class _BlockEditorState extends State<_BlockEditor> {
 
   @override
   Widget build(BuildContext context) {
+    return PopScope<Object?>(
+      canPop: !_hasPendingEdits,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (!_hasPendingEdits || _waitingToPop) return;
+        _waitingToPop = true;
+        try {
+          await _runAutosave();
+          if (!didPop &&
+              context.mounted &&
+              !_hasPendingEdits &&
+              ModalRoute.of(context)?.isCurrent == true) {
+            Navigator.of(context).pop(result);
+          }
+        } finally {
+          _waitingToPop = false;
+        }
+      },
+      child: _buildDocument(),
+    );
+  }
+
+  Widget _buildDocument() {
     return ExcludeFocus(
       excluding: _ai._savingAiEdit,
       child: AbsorbPointer(
@@ -263,7 +302,10 @@ class _BlockEditorState extends State<_BlockEditor> {
                           contentPadding: EdgeInsets.zero,
                           hintText: 'Lesson title',
                         ),
-                        onChanged: (_) => _recordEdit(typingBlockId: 'title'),
+                        onChanged: (title) {
+                          _title = title;
+                          _recordEdit(typingBlockId: 'title');
+                        },
                       ),
                     ],
                   ),
@@ -288,7 +330,7 @@ class _BlockEditorState extends State<_BlockEditor> {
                     _recordEdit();
                   },
                   proxyDecorator: (_, index, _) {
-                    final block = _blockFromControllers(_blocks[index]);
+                    final block = _blocks[index];
                     return Material(
                       color: KaiweColors.paper,
                       borderRadius: BorderRadius.circular(6),
@@ -419,7 +461,7 @@ class _BlockEditorState extends State<_BlockEditor> {
     for (var i = index - 1; i >= 0; i--) {
       final previous = _blocks[i];
       if (previous.type != LessonBlockType.numberedList) break;
-      final text = _primaryControllers[previous.id]?.text ?? '';
+      final text = previous.text ?? '';
       start += text.split('\n').where((line) => line.trim().isNotEmpty).length;
     }
     return start;
@@ -596,6 +638,7 @@ class _BlockEditorState extends State<_BlockEditor> {
             _replaceBlockAt(index, paragraph, record: false);
           } else {
             controller.text = before;
+            _blocks[index] = _blockFromControllers(block);
             _insertBlockAt(index + 1, paragraph, record: false);
           }
           if (after.isNotEmpty) {
@@ -618,10 +661,12 @@ class _BlockEditorState extends State<_BlockEditor> {
             text: text.replaceRange(selection.start, selection.end, '\n'),
             selection: TextSelection.collapsed(offset: selection.start + 1),
           );
+          _blocks[index] = _blockFromControllers(block);
           _recordEdit();
         }
       } else {
         controller.text = text.substring(0, selection.start);
+        _blocks[index] = _blockFromControllers(block);
         final paragraph = _createBlock(_EditorCommand.paragraph);
         _primaryControllers[paragraph.id]!.text = text.substring(selection.end);
         _insertBlockAt(index + 1, paragraph);
@@ -643,6 +688,7 @@ class _BlockEditorState extends State<_BlockEditor> {
           (_isHeading(block.type) || (block.title ?? '').isEmpty)) {
         final offset = previousController!.text.length;
         previousController.text += text;
+        _blocks[index - 1] = _blockFromControllers(previous);
         _removeBlockAt(index, selectionOffset: offset);
         return KeyEventResult.handled;
       }
@@ -711,7 +757,6 @@ class _BlockEditorState extends State<_BlockEditor> {
       final index = _blocks.indexWhere((block) => block.id == id);
       to.add(_snapshot());
       final next = from.removeLast();
-      _titleController.text = next.title;
       _syncFromLesson(next, markSaved: false);
       _historyHead = _snapshot();
       _typingBlockId = null;
@@ -734,10 +779,12 @@ class _BlockEditorState extends State<_BlockEditor> {
   // ---------------------------------------------------------------------------
 
   void _handleTextChanged(String blockId) {
+    final index = _blocks.indexWhere((block) => block.id == blockId);
+    if (index < 0) return;
+    final block = _blocks[index];
     final controller = _primaryControllers[blockId];
     if (controller != null) {
       final text = controller.text;
-      final block = _blocks.firstWhere((block) => block.id == blockId);
       if (block.type == LessonBlockType.paragraph &&
           (block.title ?? '').isEmpty &&
           controller.value.composing.isCollapsed) {
@@ -751,7 +798,6 @@ class _BlockEditorState extends State<_BlockEditor> {
             '1.' => _EditorCommand.numberedList,
             _ => _EditorCommand.highlight,
           };
-          final index = _blocks.indexOf(block);
           final next = _createBlock(command);
           final nextController = _primaryControllers[next.id]!;
           nextController.text = text.substring(marker.end);
@@ -759,14 +805,10 @@ class _BlockEditorState extends State<_BlockEditor> {
           return;
         }
       }
-      final previousText = _historyHead.blocks
-          .where((block) => block.id == blockId)
-          .firstOrNull
-          ?.text;
       if (block.type == LessonBlockType.paragraph &&
           (block.title ?? '').isEmpty &&
           RegExp(r'^/[^\n]*$').hasMatch(text) &&
-          (_slashBlockId == blockId || (previousText ?? '').isEmpty)) {
+          (_slashBlockId == blockId || (block.text ?? '').isEmpty)) {
         _slashFilter = text.substring(1).toLowerCase();
         _slashMenuSelection = 0;
         if (_slashBlockId == blockId) {
@@ -778,6 +820,7 @@ class _BlockEditorState extends State<_BlockEditor> {
         _dismissSlashMenu();
       }
     }
+    _blocks[index] = _blockFromControllers(block);
     _recordEdit(typingBlockId: blockId);
   }
 
@@ -1076,6 +1119,9 @@ class _BlockEditorState extends State<_BlockEditor> {
   void _syncFromLesson(LessonDraft lesson, {bool markSaved = true}) {
     _dismissSlashMenu();
     _focusedBlockId = null;
+    _typingBlockId = null;
+    _title = lesson.title;
+    if (_titleController.text != _title) _titleController.text = _title;
     for (final id in _focusNodes.keys.toList()) {
       _removeBlockState(id);
     }
@@ -1087,9 +1133,7 @@ class _BlockEditorState extends State<_BlockEditor> {
       _ensureBlockState(block);
     }
     if (markSaved) _savedRevision = _editRevision;
-    if (mounted) {
-      setState(() {});
-    }
+    if (mounted) setState(() {});
   }
 
   // ---------------------------------------------------------------------------
@@ -1107,22 +1151,21 @@ class _BlockEditorState extends State<_BlockEditor> {
   }
 
   Future<void> saveNow() async {
-    _saveDebounce?.cancel();
-    _saveDebounce = null;
     _editRevision++;
-    await _flushSaves();
+    await _flushPendingEdits();
   }
 
-  bool get _ownsLiveEditingState =>
-      _titleFocusNode.hasFocus ||
-      _focusNodes.values.any((node) => node.hasFocus) ||
-      _saveDebounce != null ||
-      _saveOperation != null ||
-      _savedRevision < _editRevision;
+  Future<void> _flushPendingEdits() {
+    _saveDebounce?.cancel();
+    _saveDebounce = null;
+    return _flushSaves();
+  }
+
+  bool get _hasPendingEdits => _savedRevision < _editRevision;
 
   Future<void> _runAutosave() async {
     try {
-      await _flushSaves();
+      await _flushPendingEdits();
     } catch (error) {
       _editorDebugLog('autosave failed: $error');
     }
@@ -1131,6 +1174,7 @@ class _BlockEditorState extends State<_BlockEditor> {
   Future<void> _flushSaves() {
     final activeOperation = _saveOperation;
     if (activeOperation != null) return activeOperation;
+    if (!_hasPendingEdits) return Future.value();
 
     late final Future<void> trackedOperation;
     trackedOperation = _drainSaves().whenComplete(() {
@@ -1145,56 +1189,48 @@ class _BlockEditorState extends State<_BlockEditor> {
   Future<void> _drainSaves() async {
     while (mounted && _savedRevision < _editRevision) {
       final revision = _editRevision;
-      final nextLesson = _lessonFromControllers();
+      final nextLesson = currentLesson;
+      _lastEmittedSignature = _lessonSignature(nextLesson);
       await widget.onSaved(nextLesson);
       _savedRevision = revision;
+      _savedTitle = nextLesson.title;
     }
+    if (mounted) setState(() {});
   }
 
-  LessonDraft get currentLesson => _lessonFromControllers();
+  // Used by the AI editing flow.
+  LessonDraft _lessonFromControllers() => currentLesson;
 
-  LessonDraft _lessonFromControllers() {
-    return widget.lesson.copyWith(
-      title: _titleController.text.trim().isEmpty
-          ? widget.lesson.title
-          : _titleController.text.trim(),
-      blocks: _blocksFromControllers(),
-    );
-  }
-
-  List<LessonBlock> _blocksFromControllers() {
-    final nextBlocks = [
-      for (final block in _blocks) _blockFromControllers(block),
-    ];
+  LessonDraft get currentLesson {
+    final nextBlocks = List<LessonBlock>.of(_blocks);
     while (nextBlocks.length > 1 &&
         nextBlocks.last.type == LessonBlockType.paragraph &&
         (nextBlocks.last.text ?? '').trim().isEmpty &&
         nextBlocks.last.title == null) {
       nextBlocks.removeLast();
     }
-    return nextBlocks;
+    final title = _title.trim();
+    return widget.lesson.copyWith(
+      title: title.isEmpty ? _savedTitle : title,
+      blocks: nextBlocks,
+    );
   }
 
-  String _lessonSignature(LessonDraft lesson) {
-    final buffer = StringBuffer(lesson.title);
-    for (final block in lesson.blocks) {
-      buffer
-        ..write('|')
-        ..write(block.toJson());
-    }
-    return buffer.toString();
-  }
+  String _lessonSignature(LessonDraft lesson) => jsonEncode([
+    lesson.id,
+    lesson.title,
+    for (final block in lesson.blocks) block.toJson(),
+  ]);
 
-  LessonDraft _snapshot() => widget.lesson.copyWith(
-    title: _titleController.text,
-    blocks: [for (final block in _blocks) _blockFromControllers(block)],
-  );
+  LessonDraft _snapshot() =>
+      widget.lesson.copyWith(title: _title, blocks: List.of(_blocks));
 
   void _updateAi(VoidCallback callback) => setState(callback);
 
   void _installAiLesson(LessonDraft lesson) {
     final before = _snapshot();
-    _titleController.text = lesson.title;
+    _lastEmittedSignature = _lessonSignature(lesson);
+    _savedTitle = lesson.title;
     _syncFromLesson(lesson);
     _undoStack.add(before);
     if (_undoStack.length > 100) _undoStack.removeAt(0);
@@ -1217,7 +1253,7 @@ class _BlockEditorState extends State<_BlockEditor> {
       _redoStack.clear();
       _typingBlockId = typingBlockId;
     }
-    _save();
+    setState(_save);
   }
 
   void _insertBlockAt(
@@ -1226,7 +1262,7 @@ class _BlockEditorState extends State<_BlockEditor> {
     bool focus = true,
     bool record = true,
   }) {
-    setState(() => _blocks.insert(index, block));
+    setState(() => _blocks.insert(index, _blockFromControllers(block)));
     if (record) _recordEdit();
     if (focus) _requestFocusOn(block.id, offset: 0);
   }
@@ -1238,7 +1274,7 @@ class _BlockEditorState extends State<_BlockEditor> {
     bool record = true,
   }) {
     final oldId = _blocks[index].id;
-    setState(() => _blocks[index] = block);
+    setState(() => _blocks[index] = _blockFromControllers(block));
     _retireBlock(oldId);
     if (record) _recordEdit();
     _requestFocusOn(block.id, offset: offset);
@@ -1394,6 +1430,75 @@ class _EditorBlockRow extends StatelessWidget {
   final bool animatingAiDiff;
   final int listStart;
 
+  static const _bodyStyle = TextStyle(fontSize: 15, height: 1.55);
+  static const _cursorWidth = 2.0;
+
+  Widget _documentText({
+    required String text,
+    required TextStyle style,
+    TextEditingController? controller,
+    String? hint,
+    bool primary = false,
+    bool inlineOnly = false,
+    bool selectionMenu = false,
+    Key? key,
+  }) {
+    return Builder(
+      builder: (context) {
+        final resolved =
+            (Theme.of(context).textTheme.bodyMedium ??
+                    DefaultTextStyle.of(context).style)
+                .merge(style)
+                .copyWith(inherit: false);
+        if (controller != null) {
+          return TextField(
+            key: key,
+            controller: controller,
+            autofocus: primary,
+            contextMenuBuilder: selectionMenu
+                ? _selectionMenu
+                : (_, editable) => AdaptiveTextSelectionToolbar.editableText(
+                    editableTextState: editable,
+                  ),
+            maxLines: null,
+            style: resolved,
+            strutStyle: StrutStyle.disabled,
+            cursorWidth: _cursorWidth,
+            decoration: InputDecoration(
+              border: InputBorder.none,
+              isDense: true,
+              contentPadding: EdgeInsets.zero,
+              hintText: hint,
+              hintStyle: resolved.copyWith(
+                color: resolved.color?.withValues(alpha: .45),
+              ),
+            ),
+            onChanged: (_) => onChanged(),
+          );
+        }
+        return Padding(
+          // RenderEditable reserves a 1px gap in addition to the cursor width.
+          padding: const EdgeInsets.only(right: _cursorWidth + 1),
+          child: SizedBox(
+            width: double.infinity,
+            child: KaiweCourseText(
+              text.isEmpty ? hint ?? '' : text,
+              inlineOnly: inlineOnly,
+              style: text.isEmpty
+                  ? resolved.copyWith(color: KaiweColors.mutedInk)
+                  : resolved,
+              textAlign: TextAlign.start,
+              strutStyle: StrutStyle.disabled,
+              textHeightBehavior:
+                  DefaultTextHeightBehavior.maybeOf(context) ??
+                  const TextHeightBehavior(),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _selectionMenu(BuildContext context, EditableTextState editable) {
     final selection = editable.textEditingValue.selection;
     return AdaptiveTextSelectionToolbar.buttonItems(
@@ -1459,41 +1564,20 @@ class _EditorBlockRow extends StatelessWidget {
     return _wrapFocus(
       child: Padding(
         padding: EdgeInsets.only(top: topPad),
-        child: isFocused
-            ? TextField(
-                key: ValueKey('native-block-input-${block.id}'),
-                contextMenuBuilder: _selectionMenu,
-                controller: primaryController,
-                autofocus: true,
-                maxLines: null,
-                style: TextStyle(
-                  fontSize: fontSize,
-                  height: 1.15,
-                  fontWeight: FontWeight.w500,
-                ),
-                decoration: InputDecoration(
-                  border: InputBorder.none,
-                  isDense: true,
-                  contentPadding: EdgeInsets.zero,
-                  hintText: 'Heading',
-                  hintStyle: TextStyle(
-                    color: KaiweColors.mutedInk.withValues(alpha: .4),
-                    fontSize: fontSize,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                onChanged: (_) => onChanged(),
-              )
-            : KaiweCourseText(
-                text.isEmpty ? 'Heading' : text,
-                inlineOnly: true,
-                style: TextStyle(
-                  color: text.isEmpty ? KaiweColors.mutedInk : null,
-                  fontSize: fontSize,
-                  height: 1.15,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
+        child: _documentText(
+          key: ValueKey('native-block-input-${block.id}'),
+          text: text,
+          controller: isFocused ? primaryController : null,
+          primary: true,
+          selectionMenu: true,
+          inlineOnly: true,
+          hint: 'Heading',
+          style: TextStyle(
+            fontSize: fontSize,
+            height: 1.15,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
       ),
     );
   }
@@ -1511,54 +1595,24 @@ class _EditorBlockRow extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (title.isNotEmpty) ...[
-              if (isFocused)
-                TextField(
-                  controller: secondaryController,
-                  maxLines: null,
-                  style: const TextStyle(fontSize: 27, height: 1.2),
-                  decoration: const InputDecoration(
-                    border: InputBorder.none,
-                    isDense: true,
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                  onChanged: (_) => onChanged(),
-                )
-              else
-                KaiweCourseText(
-                  title,
-                  style: const TextStyle(fontSize: 27, height: 1.2),
-                ),
+            if (title.isNotEmpty ||
+                (isFocused && secondaryController != null)) ...[
+              _documentText(
+                text: title,
+                controller: isFocused ? secondaryController : null,
+                style: const TextStyle(fontSize: 27, height: 1.2),
+              ),
               const SizedBox(height: 8),
             ],
-            if (isFocused)
-              TextField(
-                key: ValueKey('native-block-input-${block.id}'),
-                contextMenuBuilder: _selectionMenu,
-                controller: primaryController,
-                autofocus: true,
-                maxLines: null,
-                style: const TextStyle(fontSize: 15, height: 1.55),
-                decoration: InputDecoration(
-                  border: InputBorder.none,
-                  isDense: true,
-                  contentPadding: EdgeInsets.zero,
-                  hintText: 'Type / for blocks',
-                  hintStyle: TextStyle(
-                    color: KaiweColors.mutedInk.withValues(alpha: .4),
-                  ),
-                ),
-                onChanged: (_) => onChanged(),
-              )
-            else
-              KaiweCourseText(
-                text.isEmpty ? 'Type / for blocks' : text,
-                style: TextStyle(
-                  color: text.isEmpty ? KaiweColors.mutedInk : null,
-                  fontSize: 15,
-                  height: 1.55,
-                ),
-              ),
+            _documentText(
+              key: ValueKey('native-block-input-${block.id}'),
+              text: text,
+              controller: isFocused ? primaryController : null,
+              primary: true,
+              selectionMenu: true,
+              hint: 'Type / for blocks',
+              style: _bodyStyle,
+            ),
           ],
         ),
       ),
@@ -1585,20 +1639,14 @@ class _EditorBlockRow extends StatelessWidget {
                 ),
                 Padding(
                   padding: const EdgeInsets.only(left: 26),
-                  child: TextField(
+                  child: _documentText(
                     key: ValueKey('native-block-input-${block.id}'),
-                    contextMenuBuilder: _selectionMenu,
+                    text: block.text ?? '',
                     controller: primaryController,
-                    autofocus: true,
-                    maxLines: null,
-                    style: const TextStyle(fontSize: 15, height: 1.55),
-                    decoration: const InputDecoration(
-                      border: InputBorder.none,
-                      isDense: true,
-                      contentPadding: EdgeInsets.zero,
-                      hintText: 'List item',
-                    ),
-                    onChanged: (_) => onChanged(),
+                    primary: true,
+                    selectionMenu: true,
+                    hint: 'List item',
+                    style: _bodyStyle,
                   ),
                 ),
               ],
@@ -1631,16 +1679,11 @@ class _EditorBlockRow extends StatelessWidget {
     children: [
       _listMarker(isBullet: isBullet, index: index),
       Expanded(
-        child: KaiweCourseText(
-          text.isEmpty ? 'List item' : text,
-          style: TextStyle(
-            color: text.isEmpty
-                ? KaiweColors.mutedInk
-                : newText
-                ? const Color(0xFF285F46)
-                : null,
-            fontSize: 15,
-            height: 1.55,
+        child: _documentText(
+          text: text,
+          hint: 'List item',
+          style: _bodyStyle.copyWith(
+            color: newText ? const Color(0xFF285F46) : null,
           ),
         ),
       ),
@@ -1746,76 +1789,30 @@ class _EditorBlockRow extends StatelessWidget {
               SvgPicture.asset(KaiweAssets.highlight, width: 30),
               const SizedBox(width: 22),
               Expanded(
-                child: isFocused
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          TextField(
-                            controller: secondaryController,
-                            style: const TextStyle(
-                              color: KaiweColors.blue,
-                              fontSize: 12,
-                              letterSpacing: 7,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            decoration: InputDecoration(
-                              border: InputBorder.none,
-                              isDense: true,
-                              contentPadding: EdgeInsets.zero,
-                              hintText: 'HIGHLIGHT',
-                              hintStyle: TextStyle(
-                                color: KaiweColors.blue.withValues(alpha: .45),
-                                letterSpacing: 7,
-                              ),
-                            ),
-                            onChanged: (_) => onChanged(),
-                          ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: primaryController,
-                            autofocus: true,
-                            maxLines: null,
-                            style: const TextStyle(
-                              color: KaiweColors.blue,
-                              fontSize: 15,
-                              height: 1.55,
-                            ),
-                            decoration: InputDecoration(
-                              border: InputBorder.none,
-                              isDense: true,
-                              contentPadding: EdgeInsets.zero,
-                              hintText: 'Important idea...',
-                              hintStyle: TextStyle(
-                                color: KaiweColors.blue.withValues(alpha: .45),
-                              ),
-                            ),
-                            onChanged: (_) => onChanged(),
-                          ),
-                        ],
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title.toUpperCase(),
-                            style: const TextStyle(
-                              color: KaiweColors.blue,
-                              fontSize: 12,
-                              letterSpacing: 7,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          KaiweCourseText(
-                            text,
-                            style: const TextStyle(
-                              color: KaiweColors.blue,
-                              fontSize: 15,
-                              height: 1.55,
-                            ),
-                          ),
-                        ],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _documentText(
+                      text: title,
+                      controller: isFocused ? secondaryController : null,
+                      hint: 'HIGHLIGHT',
+                      style: const TextStyle(
+                        color: KaiweColors.blue,
+                        fontSize: 12,
+                        letterSpacing: 7,
+                        fontWeight: FontWeight.w600,
                       ),
+                    ),
+                    const SizedBox(height: 12),
+                    _documentText(
+                      text: text,
+                      controller: isFocused ? primaryController : null,
+                      primary: true,
+                      hint: 'Important idea...',
+                      style: _bodyStyle.copyWith(color: KaiweColors.blue),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -1890,7 +1887,10 @@ class _EditorBlockRow extends StatelessWidget {
                   ],
                 ),
               )
-            : _KeyDefinitionsSection(items: block.items),
+            : _KeyDefinitionsSection(
+                title: block.title ?? 'Key Definitions/Summary',
+                items: block.items,
+              ),
       ),
     );
   }
@@ -2033,27 +2033,13 @@ class _EditorBlockRow extends StatelessWidget {
               Icon(icon, color: KaiweColors.green),
               const SizedBox(width: 16),
               Expanded(
-                child: isFocused
-                    ? TextField(
-                        controller: promptController,
-                        autofocus: true,
-                        maxLines: null,
-                        style: const TextStyle(fontSize: 15, height: 1.55),
-                        decoration: InputDecoration(
-                          border: InputBorder.none,
-                          isDense: true,
-                          contentPadding: EdgeInsets.zero,
-                          hintText: 'Learner prompt...',
-                          hintStyle: TextStyle(
-                            color: KaiweColors.green.withValues(alpha: .4),
-                          ),
-                        ),
-                        onChanged: (_) => onChanged(),
-                      )
-                    : KaiweCourseText(
-                        prompt.isEmpty ? 'Respond in your own words.' : prompt,
-                        style: const TextStyle(fontSize: 15, height: 1.55),
-                      ),
+                child: _documentText(
+                  text: prompt.isEmpty ? 'Respond in your own words.' : prompt,
+                  controller: isFocused ? promptController : null,
+                  primary: true,
+                  hint: 'Learner prompt...',
+                  style: _bodyStyle,
+                ),
               ),
             ],
           ),

@@ -2,6 +2,7 @@ part of '../screens/draft_editor_screen.dart';
 
 class _EditWorkspace extends StatefulWidget {
   const _EditWorkspace({
+    super.key,
     required this.package,
     required this.exportPath,
     required this.progress,
@@ -90,6 +91,11 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
   LessonDraft? _lessonPlanDocument;
   bool _preserveExistingLessons = false;
   final _lessonPlanEditorKey = GlobalKey<_BlockEditorState>();
+  final _modulesStepKey = GlobalKey<_SubmodulesStepState>();
+
+  _BlockEditorState? get _documentEditor =>
+      _lessonPlanEditorKey.currentState ??
+      _modulesStepKey.currentState?._documentEditor;
 
   @override
   void initState() {
@@ -589,6 +595,7 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
                 onEdit: () => widget.onStepChanged(4),
               ),
               child: _SubmodulesStep(
+                key: _modulesStepKey,
                 package: widget.package,
                 lessonPlan: _generatedLessonPlan,
                 activeModuleIndex: widget.progress.activeModuleIndex,

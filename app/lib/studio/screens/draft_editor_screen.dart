@@ -87,6 +87,7 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
   final _step4Key = GlobalKey();
   final _step5Key = GlobalKey();
   final _step6Key = GlobalKey();
+  var _workspaceKey = GlobalKey<_EditWorkspaceState>();
   late LearnPackage package;
   String? exportPath;
   double _scrollOffset = 0;
@@ -223,7 +224,7 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
                               topChromeProgress: _topChromeController.value,
                               topChromeLayoutProgress:
                                   _topChromeController.value,
-                              onBack: () => Navigator.of(context).pop(),
+                              onBack: () => Navigator.of(context).maybePop(),
                               onToggleMode: _setMode,
                               onTabSelected: _selectTab,
                               onDelete: _confirmDeleteCourse,
@@ -314,6 +315,7 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
   Widget _buildWorkspace() {
     final workspace = editMode
         ? _EditWorkspace(
+            key: _workspaceKey,
             package: package,
             exportPath: exportPath,
             progress: _progress,
@@ -408,7 +410,23 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
     }
   }
 
-  void _setMode(bool value) {
+  Future<void> _flushDocumentEdits() async {
+    await _workspaceKey.currentState?._documentEditor?._flushPendingEdits();
+  }
+
+  Future<void> _reloadRestoredWorkspace() async {
+    setState(() {
+      _progress = _progress.copyWith(generatedLessonsBySubmoduleId: const {});
+      _workspaceKey = GlobalKey<_EditWorkspaceState>();
+    });
+    await KaiweScope.of(
+      context,
+    ).draftEditorProgressStore.saveProgress(_progress);
+  }
+
+  Future<void> _setMode(bool value) async {
+    await _flushDocumentEdits();
+    if (!mounted) return;
     setState(() {
       editMode = value;
       activeTab = editMode ? _stepTabId(_progress.currentStep) : 'overview';
@@ -449,8 +467,10 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
     _scrollToStep(nextStep, collapseTopUi: true);
   }
 
-  void _setStep(int value) {
+  Future<void> _setStep(int value) async {
     if (!_isStepClickable(value)) return;
+    await _flushDocumentEdits();
+    if (!mounted) return;
     final nextStep = value.clamp(1, _progress.maxUnlockedStep);
     _commitProgress(_progress.copyWith(currentStep: nextStep));
     _scrollToStep(nextStep, collapseTopUi: true);
@@ -768,6 +788,7 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
   }
 
   Future<LearnPackage> _packageReadyForExport() async {
+    await _flushDocumentEdits();
     final repairedPackage = _recoverGeneratedLessons(package);
     if (_learnCodec.encodeCourse(repairedPackage.course) ==
         _learnCodec.encodeCourse(package.course)) {

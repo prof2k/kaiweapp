@@ -218,6 +218,7 @@ class _ObjectivesStepState extends State<_ObjectivesStep> {
 
 class _SubmodulesStep extends StatefulWidget {
   const _SubmodulesStep({
+    super.key,
     required this.package,
     required this.lessonPlan,
     required this.activeModuleIndex,
@@ -275,6 +276,14 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
   List<Map<String, dynamic>> _plannedSubmodules = const [];
   List<LessonDraft?> _generatedLessons = const [];
   Future<void> _persistenceQueue = Future.value();
+  GlobalKey<_BlockEditorState> _lessonEditorKey = GlobalKey();
+  String? _editorLessonId;
+
+  _BlockEditorState? get _documentEditor => _lessonEditorKey.currentState;
+
+  Future<void> _flushLessonEdits() async {
+    await _documentEditor?._flushPendingEdits();
+  }
 
   @override
   void initState() {
@@ -413,6 +422,10 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
       );
     }
     if (_expandedIndex == index) {
+      if (_editorLessonId != lesson.id) {
+        _editorLessonId = lesson.id;
+        _lessonEditorKey = GlobalKey();
+      }
       return Column(
         children: [
           if (generationUpdate?.route case final route?)
@@ -424,7 +437,7 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
               ),
             ),
           _BlockEditor(
-            key: ValueKey(lesson.id),
+            key: _lessonEditorKey,
             lesson: lesson,
             onSaved: (nextLesson) => _saveLesson(index, nextLesson),
             onOpenAi: widget.onOpenAi,
@@ -458,7 +471,9 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
     );
   }
 
-  void _openModuleForReview(int index) {
+  Future<void> _openModuleForReview(int index) async {
+    await _flushLessonEdits();
+    if (!mounted) return;
     setState(() => _expandedIndex = index);
     widget.onModuleProgressChanged(
       activeModuleIndex: index,
@@ -650,6 +665,8 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
   }
 
   Future<void> _completeModules() async {
+    await _flushLessonEdits();
+    if (!mounted) return;
     final generatedLessons = _currentGeneratedLessons(
       _currentSubmodules.length,
     );
@@ -672,6 +689,8 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
   }
 
   Future<void> _completeActiveModule(int index) async {
+    await _flushLessonEdits();
+    if (!mounted) return;
     final generatedLessons = _currentGeneratedLessons(
       _currentSubmodules.length,
     );
@@ -697,7 +716,9 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
     setState(() => _expandedIndex = _nextGeneratedIndex(index));
   }
 
-  void _openNextGeneratedLesson(int index) {
+  Future<void> _openNextGeneratedLesson(int index) async {
+    await _flushLessonEdits();
+    if (!mounted) return;
     final nextIndex = _nextGeneratedIndex(index);
     if (nextIndex == null) return;
     setState(() => _expandedIndex = nextIndex);
@@ -718,7 +739,7 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
     if (index >= generated.length) return;
     generated[index] = lesson;
     setState(() => _generatedLessons = generated);
-    await _persistGeneratedLessons(generated);
+    await _queueGeneratedLessonsPersistence(generated);
   }
 
   List<Map<String, dynamic>> get _currentSubmodules {
