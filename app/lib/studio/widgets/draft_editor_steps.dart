@@ -315,7 +315,7 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
         _building ||
         widget.lessonPlan == null ||
         plannedCount == 0 ||
-        widget.package.course.lessons.length >= plannedCount) {
+        !_currentGeneratedLessons(plannedCount).contains(null)) {
       return;
     }
     _buildRequested = true;
@@ -418,7 +418,7 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
         errorText: errorText == null
             ? null
             : 'Generation failed. Retry this module.',
-        onReview: errorText == null ? null : () => _retryModule(index),
+        onReview: () => _retryModule(index),
       );
     }
     if (_expandedIndex == index) {
