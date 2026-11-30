@@ -6,6 +6,25 @@ They can review and edit the result, then export a portable `.learn` bundle.
 Students open the bundle in Playground for lessons, practice, and tutoring.
 Saved courses and answer-key checks work offline.
 
+## Install the macOS build
+
+Download **Kaiwe-macOS.zip** from the [latest release](https://github.com/prof2k/kaiweapp/releases/latest). It needs a Mac with Apple silicon (M1 or later). On-device AI needs macOS 26 or later with Apple Intelligence turned on in System Settings.
+
+The app isn't notarized by Apple, so macOS blocks it the first time ("Kaiwe can't be opened" or "Apple could not verify…"). To open it:
+
+1. Unzip the download and drag **Kaiwe.app** into **Applications**.
+2. Double-click Kaiwe. When macOS blocks it, click **Done** (or **OK**).
+3. Open **System Settings → Privacy & Security**, scroll down to the message about Kaiwe, and click **Open Anyway**. Enter your password if asked.
+4. Open Kaiwe again and click **Open Anyway** in the dialog.
+
+You only need to do this once. If **Open Anyway** doesn't appear, run this in Terminal instead, then open Kaiwe normally:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Kaiwe.app
+```
+
+To try cloud features such as generating a course, turn on **Settings → AI → Allow cloud fallback**.
+
 ## Firebase AI Logic hybrid inference
 
 Fyre, Kaiwe’s learning assistant, uses Apple Intelligence on macOS and iOS and Firebase AI Logic’s
