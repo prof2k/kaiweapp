@@ -18,6 +18,7 @@ import '../../shared/widgets/inference_source_badge.dart';
 import '../../shared/widgets/course_card.dart';
 import '../../shared/widgets/course_hero_header.dart';
 import '../../shared/widgets/kaiwe_course_text.dart';
+import '../../shared/widgets/kaiwe_lesson_content.dart';
 import '../../shared/widgets/kaiwe_grid_background.dart';
 import '../../shared/widgets/kaiwe_header.dart';
 import '../../studio/models/studio_course.dart';
@@ -392,6 +393,17 @@ class _StudentCourseScreenState extends State<StudentCourseScreen>
                             onTabSelected: _selectTab,
                             showModeControl: false,
                             headerMode: KaiweMode.playground,
+                            masteredModules: [
+                              for (
+                                var index = 0;
+                                index < viewModel.package.course.lessons.length;
+                                index++
+                              )
+                                viewModel.isLessonComplete(index),
+                            ],
+                            studentReportActions: _ProgressReportActions(
+                              viewModel: viewModel,
+                            ),
                           ),
                         ),
                         SliverToBoxAdapter(
@@ -467,7 +479,11 @@ class _StudentCourseScreenState extends State<StudentCourseScreen>
   }
 
   bool _isHeroCollapseComplete(double offset) {
-    const expandedHeight = CourseHeroHeader.previewExpandedHeight;
+    final expandedHeight = CourseHeroHeader.expandedHeightFor(
+      course: _studentCourse(widget.package),
+      editMode: false,
+      headerMode: KaiweMode.playground,
+    );
     final collapseCompleteOffset =
         expandedHeight -
         CourseHeroHeader.collapsedHeroHeight -
@@ -637,6 +653,17 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                 onTabSelected: _selectTab,
                 showModeControl: false,
                 headerMode: KaiweMode.playground,
+                masteredModules: [
+                  for (
+                    var index = 0;
+                    index < viewModel.package.course.lessons.length;
+                    index++
+                  )
+                    viewModel.isLessonComplete(index),
+                ],
+                studentReportActions: _ProgressReportActions(
+                  viewModel: viewModel,
+                ),
               );
               // The side chat starts where the hero header ends, so it grows
               // as the header collapses and shrinks as it comes back.
@@ -781,7 +808,11 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
   }
 
   bool _isHeroCollapseComplete(double offset) {
-    const expandedHeight = CourseHeroHeader.previewExpandedHeight;
+    final expandedHeight = CourseHeroHeader.expandedHeightFor(
+      course: _studentCourse(widget.viewModel.package),
+      editMode: false,
+      headerMode: KaiweMode.playground,
+    );
     final collapseCompleteOffset =
         expandedHeight -
         CourseHeroHeader.collapsedHeroHeight -
@@ -999,22 +1030,16 @@ class _OverviewSection extends StatelessWidget {
       anchorKey: anchorKey,
       title: 'Overview',
       child: Container(
-        padding: const EdgeInsets.all(34),
+        padding: const EdgeInsets.all(40),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: KaiweColors.line),
+          borderRadius: BorderRadius.circular(40),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            KaiweCourseText(
-              package.course.overview,
-              style: const TextStyle(height: 1.8),
-            ),
-            const SizedBox(height: 24),
-            _PerformanceSummary(viewModel: viewModel),
-            const SizedBox(height: 24),
+            KaiweLessonMarkdown(package.course.overview),
+            const SizedBox(height: KaiweLessonTypography.gap),
             Wrap(
               spacing: 12,
               runSpacing: 12,
@@ -1025,74 +1050,6 @@ class _OverviewSection extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _PerformanceSummary extends StatelessWidget {
-  const _PerformanceSummary({required this.viewModel});
-
-  final PlaygroundViewModel viewModel;
-
-  @override
-  Widget build(BuildContext context) {
-    final total = viewModel.package.course.lessons.length;
-    final percent = (viewModel.courseProgress * 100).round();
-    return Container(
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: KaiweColors.paperLight,
-        borderRadius: BorderRadius.circular(22),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '$percent% mastered',
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              Text(
-                '${viewModel.completedLessonCount} / $total modules',
-                style: const TextStyle(color: KaiweColors.mutedInk),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          LinearProgressIndicator(value: viewModel.courseProgress),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              _StatusPill(
-                icon: Icons.lock_open,
-                label: '${viewModel.unlockedLessonCount} unlocked',
-              ),
-              _StatusPill(
-                icon: Icons.check_circle_outline,
-                label:
-                    '${(viewModel.masteryThreshold * 100).round()}% mastery required',
-              ),
-              _StatusPill(
-                icon: Icons.auto_awesome,
-                label:
-                    '${viewModel.kaiweAiHelpInteractionCount} Kaiwe AI helps',
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          const Divider(height: 1),
-          const SizedBox(height: 16),
-          _ProgressReportActions(viewModel: viewModel),
-        ],
       ),
     );
   }
@@ -1109,64 +1066,30 @@ class _ProgressReportActions extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        LayoutBuilder(
-          builder: (context, constraints) {
-            const introduction = Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Student progress report',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                SizedBox(height: 3),
-                Text(
-                  'A teacher-readable record of saved work on this device.',
-                  style: TextStyle(color: KaiweColors.mutedInk, fontSize: 13),
-                ),
-              ],
-            );
-            final actions = Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  key: const ValueKey('playground-progress-report-save'),
-                  onPressed: viewModel.reportWorking
-                      ? null
-                      : viewModel.saveProgressReport,
-                  icon: const Icon(Icons.download_outlined, size: 18),
-                  label: const Text('Download'),
-                ),
-                Builder(
-                  builder: (shareContext) {
-                    return OutlinedButton.icon(
-                      key: const ValueKey('playground-progress-report-share'),
-                      onPressed: viewModel.reportWorking
-                          ? null
-                          : () => viewModel.shareProgressReport(
-                              sharePositionOrigin: _shareOrigin(shareContext),
-                            ),
-                      icon: const Icon(Icons.ios_share_outlined, size: 18),
-                      label: const Text('Share'),
-                    );
-                  },
-                ),
-              ],
-            );
-            if (constraints.maxWidth < 620) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [introduction, const SizedBox(height: 14), actions],
-              );
-            }
-            return Row(
-              children: [
-                const Expanded(child: introduction),
-                const SizedBox(width: 18),
-                actions,
-              ],
-            );
-          },
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            IconButton(
+              key: const ValueKey('playground-progress-report-save'),
+              tooltip: 'Download progress report',
+              onPressed: viewModel.reportWorking
+                  ? null
+                  : viewModel.saveProgressReport,
+              icon: const Icon(Icons.download_outlined, size: 18),
+            ),
+            Builder(
+              builder: (shareContext) => IconButton(
+                key: const ValueKey('playground-progress-report-share'),
+                tooltip: 'Share progress report',
+                onPressed: viewModel.reportWorking
+                    ? null
+                    : () => viewModel.shareProgressReport(
+                        sharePositionOrigin: _shareOrigin(shareContext),
+                      ),
+                icon: const Icon(Icons.ios_share_outlined, size: 18),
+              ),
+            ),
+          ],
         ),
         if (viewModel.reportWorking) ...[
           const SizedBox(height: 12),
@@ -1183,20 +1106,13 @@ class _ProgressReportActions extends StatelessWidget {
                       ? Icons.error_outline
                       : Icons.check_circle_outline,
                   size: 18,
-                  color: viewModel.reportStatusIsError
-                      ? KaiweColors.red
-                      : KaiweColors.green,
+                  color: Colors.white,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     status,
-                    style: TextStyle(
-                      color: viewModel.reportStatusIsError
-                          ? KaiweColors.red
-                          : KaiweColors.mutedInk,
-                      fontSize: 13,
-                    ),
+                    style: const TextStyle(color: Colors.white, fontSize: 13),
                   ),
                 ),
               ],
@@ -1389,28 +1305,28 @@ class _LessonRunnerSection extends StatelessWidget {
     return _StudentSection(
       anchorKey: anchorKey,
       title: 'Today',
+      titleStyle: KaiweLessonTypography.section,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _LessonRail(viewModel: viewModel, onLessonSelected: onLessonSelected),
           const SizedBox(height: 24),
           Container(
-            padding: const EdgeInsets.all(30),
+            padding: const EdgeInsets.all(40),
             decoration: BoxDecoration(
               color: Colors.white,
-              borderRadius: BorderRadius.circular(28),
-              border: Border.all(color: KaiweColors.line),
+              borderRadius: BorderRadius.circular(40),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: KaiweLessonTypography.gap,
               children: [
                 KaiweCourseText(
                   lesson.title,
-                  style: const TextStyle(fontSize: 32),
+                  style: KaiweLessonTypography.title,
+                  inlineOnly: true,
                 ),
-                const SizedBox(height: 16),
                 _LessonMasteryBanner(status: mastery),
-                const SizedBox(height: 24),
                 for (final block in lessonBlocks) ...[
                   _PlaygroundBlock(
                     block: block,
@@ -1438,9 +1354,8 @@ class _LessonRunnerSection extends StatelessWidget {
                   if (viewModel.feedbackBlockId == block.id &&
                       (viewModel.feedback != null ||
                           viewModel.feedbackStatus != null))
-                    Padding(
+                    KeyedSubtree(
                       key: ValueKey('playground-feedback:${block.id}'),
-                      padding: const EdgeInsets.only(bottom: 26),
                       child: _TutorFeedback(
                         message: viewModel.feedback,
                         route: viewModel.feedbackRoute,
@@ -1453,16 +1368,11 @@ class _LessonRunnerSection extends StatelessWidget {
                       ),
                     ),
                 ],
-                if (viewModel.working) ...[
-                  const SizedBox(height: 18),
-                  const LinearProgressIndicator(),
-                ],
+                if (viewModel.working) ...[const LinearProgressIndicator()],
                 if (viewModel.feedback != null &&
                     viewModel.feedbackBlockId == null) ...[
-                  const SizedBox(height: 22),
                   _TutorFeedback(message: viewModel.feedback!),
                 ],
-                const SizedBox(height: 26),
                 Wrap(
                   spacing: 12,
                   runSpacing: 12,
@@ -1723,11 +1633,13 @@ class _StudentSection extends StatelessWidget {
   const _StudentSection({
     required this.anchorKey,
     required this.title,
+    this.titleStyle,
     required this.child,
   });
 
   final GlobalKey anchorKey;
   final String title;
+  final TextStyle? titleStyle;
   final Widget child;
 
   @override
@@ -1736,7 +1648,10 @@ class _StudentSection extends StatelessWidget {
       key: anchorKey,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: const TextStyle(fontSize: 31, height: 1.1)),
+        Text(
+          title,
+          style: titleStyle ?? const TextStyle(fontSize: 31, height: 1.1),
+        ),
         const SizedBox(height: 22),
         child,
       ],
@@ -1815,12 +1730,12 @@ class _PlaygroundBlockState extends State<_PlaygroundBlock> {
     return switch (block.type) {
       LessonBlockType.heading ||
       LessonBlockType.heading2 ||
-      LessonBlockType.heading3 => _HeadingBlock(block: block),
+      LessonBlockType.heading3 ||
       LessonBlockType.paragraph ||
       LessonBlockType.bulletList ||
-      LessonBlockType.numberedList => _TextBlock(block: block),
-      LessonBlockType.highlight => _HighlightBlock(block: block),
-      LessonBlockType.definitions => _DefinitionsBlock(block: block),
+      LessonBlockType.numberedList ||
+      LessonBlockType.highlight ||
+      LessonBlockType.definitions => KaiweLessonContent(block: block),
       LessonBlockType.multipleChoice => _MultipleChoiceBlock(
         block: block,
         working: widget.working,
@@ -1872,142 +1787,6 @@ class _PlaygroundBlockState extends State<_PlaygroundBlock> {
   }
 }
 
-class _HeadingBlock extends StatelessWidget {
-  const _HeadingBlock({required this.block});
-
-  final LessonBlock block;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
-      child: KaiweCourseText(
-        block.title ?? block.text ?? '',
-        style: const TextStyle(
-          fontFamily: 'Slippery Trial',
-          fontSize: 26,
-          height: 1.15,
-        ),
-      ),
-    );
-  }
-}
-
-class _TextBlock extends StatelessWidget {
-  const _TextBlock({required this.block});
-
-  final LessonBlock block;
-
-  String get _body {
-    final text = block.text ?? '';
-    final numbered = block.type == LessonBlockType.numberedList;
-    if (!numbered && block.type != LessonBlockType.bulletList) return text;
-
-    final items = text
-        .split(RegExp(r'\r?\n'))
-        .map((line) => line.trim())
-        .where((line) => line.isNotEmpty);
-    return [
-      for (final (index, item) in items.indexed)
-        numbered ? '${index + 1}. $item' : '- $item',
-    ].join('\n');
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (block.title != null) ...[
-            KaiweCourseText(
-              block.title!,
-              style: const TextStyle(
-                fontFamily: 'Slippery Trial',
-                fontSize: 25,
-                height: 1.15,
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
-          KaiweCourseText(
-            _body,
-            style: const TextStyle(fontSize: 17, height: 1.7),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HighlightBlock extends StatelessWidget {
-  const _HighlightBlock({required this.block});
-
-  final LessonBlock block;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 24),
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: KaiweColors.blueSoft,
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.auto_awesome, color: KaiweColors.blue),
-          const SizedBox(width: 16),
-          Expanded(
-            child: KaiweCourseText(
-              block.text ?? '',
-              style: const TextStyle(
-                color: KaiweColors.blue,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DefinitionsBlock extends StatelessWidget {
-  const _DefinitionsBlock({required this.block});
-
-  final LessonBlock block;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 24),
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        color: KaiweColors.paperLight,
-        borderRadius: BorderRadius.circular(22),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          KaiweCourseText(
-            block.title ?? 'Key Definitions',
-            style: const TextStyle(fontSize: 20),
-          ),
-          const SizedBox(height: 14),
-          for (final entry in block.items.entries)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: KaiweCourseText('**${entry.key}:** ${entry.value}'),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 class _MultipleChoiceBlock extends StatelessWidget {
   const _MultipleChoiceBlock({
     required this.block,
@@ -2033,13 +1812,12 @@ class _MultipleChoiceBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final question = block.question!;
     return Container(
-      margin: const EdgeInsets.only(bottom: 26),
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.fromLTRB(40, 30, 40, 40),
       decoration: BoxDecoration(
-        color: KaiweColors.paperLight,
-        borderRadius: BorderRadius.circular(24),
+        color: const Color(0xFFF0F0EE),
+        borderRadius: BorderRadius.circular(30),
         border: Border.all(
-          color: complete ? KaiweColors.green : Colors.transparent,
+          color: complete ? KaiweColors.green : const Color(0xFFE1E1E1),
         ),
       ),
       child: Column(
@@ -2050,7 +1828,8 @@ class _MultipleChoiceBlock extends StatelessWidget {
               Expanded(
                 child: KaiweCourseText(
                   question.question,
-                  style: const TextStyle(fontSize: 20),
+                  style: KaiweLessonTypography.subheading,
+                  inlineOnly: true,
                 ),
               ),
               if (complete)
@@ -2118,7 +1897,6 @@ class _InputBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 26),
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         color: KaiweColors.paperLight,
@@ -2132,7 +1910,7 @@ class _InputBlock extends StatelessWidget {
         children: [
           KaiweCourseText(
             block.prompt ?? '',
-            style: const TextStyle(fontSize: 19),
+            style: KaiweLessonTypography.subheading,
           ),
           const SizedBox(height: 16),
           TextField(
@@ -2189,7 +1967,6 @@ class _ActionBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 22),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: KaiweColors.paperLight,
@@ -2206,7 +1983,10 @@ class _ActionBlock extends StatelessWidget {
               Icon(icon, color: KaiweColors.green),
               const SizedBox(width: 16),
               Expanded(
-                child: KaiweCourseText(block.prompt ?? 'Show your work.'),
+                child: KaiweCourseText(
+                  block.prompt ?? 'Show your work.',
+                  style: KaiweLessonTypography.subheading,
+                ),
               ),
             ],
           );
@@ -2277,7 +2057,12 @@ class KaiweAnswerButton extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
             child: Row(
               children: [
-                Expanded(child: KaiweCourseText(label)),
+                Expanded(
+                  child: KaiweCourseText(
+                    label,
+                    style: KaiweLessonTypography.body,
+                  ),
+                ),
                 Icon(
                   multiSelect
                       ? selected

@@ -463,151 +463,6 @@ class _QuizQuestionControllers {
   }
 }
 
-class _PreviewTypography {
-  static const measure = 629.0;
-  static const gap = 30.0;
-  static const body = TextStyle(
-    fontFamily: 'DM Sans',
-    fontSize: 14,
-    height: 2.1,
-    letterSpacing: -.28,
-    color: Colors.black,
-    fontWeight: FontWeight.w400,
-  );
-  static const eyebrow = TextStyle(
-    fontFamily: 'DM Sans',
-    fontSize: 10,
-    letterSpacing: 4.3,
-    color: Color(0xFF0C0C0C),
-    height: 1,
-  );
-  static const title = TextStyle(
-    fontFamily: 'Slippery Trial',
-    fontSize: 32,
-    height: 1,
-    letterSpacing: -.64,
-    color: Colors.black,
-    fontWeight: FontWeight.w400,
-  );
-  static const section = TextStyle(
-    fontFamily: 'Slippery Trial',
-    fontSize: 25,
-    height: 1.2,
-    letterSpacing: -.5,
-    color: Colors.black,
-    fontWeight: FontWeight.w400,
-  );
-  static const subheading = TextStyle(
-    fontFamily: 'Slippery Trial',
-    fontSize: 20,
-    height: 1.2,
-    letterSpacing: -.4,
-    color: Colors.black,
-    fontWeight: FontWeight.w400,
-  );
-}
-
-class _PreviewMarkdown extends StatelessWidget {
-  const _PreviewMarkdown(this.markdown);
-
-  final String markdown;
-
-  static final _heading = RegExp(r'^#{1,6}\s+');
-  static final _number = RegExp(r'^(\s*)(\d+)[.)](\s+)');
-  static final _bullet = RegExp(r'^\s*[-*+]\s+');
-  static final _fence = RegExp(r'^\s*(`{3,}|~{3,})');
-
-  List<String> _blocks() {
-    final blocks = <String>[];
-    final lines = <String>[];
-    var kind = '';
-    String? fence;
-    var number = 1;
-
-    void flush() {
-      if (lines.isNotEmpty) blocks.add(lines.join('\n'));
-      lines.clear();
-      kind = '';
-    }
-
-    for (final line in markdown.replaceAll('\r\n', '\n').split('\n')) {
-      if (fence != null) {
-        lines.add(line);
-        if (line.trimLeft().startsWith(fence)) {
-          fence = null;
-          flush();
-        }
-        continue;
-      }
-      if (_fence.firstMatch(line) case final match?) {
-        flush();
-        fence = match.group(1)!;
-        lines.add(line);
-        continue;
-      }
-      if (line.trim().isEmpty) {
-        flush();
-        continue;
-      }
-      if (_heading.hasMatch(line)) {
-        flush();
-        blocks.add(line);
-        continue;
-      }
-
-      final ordered = _number.firstMatch(line);
-      final nextKind = ordered != null
-          ? 'ordered'
-          : _bullet.hasMatch(line)
-          ? 'bullet'
-          : 'body';
-      if (nextKind != kind) {
-        flush();
-        kind = nextKind;
-        number = int.tryParse(ordered?.group(2) ?? '') ?? 1;
-      }
-      lines.add(
-        ordered == null
-            ? line
-            : '${ordered.group(1)}${number++}. ${line.substring(ordered.end)}',
-      );
-    }
-    flush();
-    return blocks;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GptMarkdownTheme(
-      gptThemeData: GptMarkdownThemeData(
-        brightness: Theme.of(context).brightness,
-        autoAddDividerLineAfterH1: false,
-        h1: _PreviewTypography.title,
-        h2: _PreviewTypography.section,
-        h3: _PreviewTypography.subheading,
-        h4: _PreviewTypography.subheading,
-        h5: _PreviewTypography.subheading,
-        h6: _PreviewTypography.subheading,
-      ),
-      child: Column(
-        spacing: _PreviewTypography.gap,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final block in _blocks())
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: _heading.hasMatch(block)
-                    ? double.infinity
-                    : _PreviewTypography.measure,
-              ),
-              child: KaiweCourseText(block, style: _PreviewTypography.body),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 class _QuizPanel extends StatelessWidget {
   const _QuizPanel({required this.blocks, this.onEdit});
 
@@ -631,7 +486,7 @@ class _QuizPanel extends StatelessWidget {
             padding: const EdgeInsets.only(top: 10),
             child: Text(
               'Quiz',
-              style: _PreviewTypography.section.copyWith(
+              style: KaiweLessonTypography.section.copyWith(
                 height: 1,
                 color: KaiweColors.ink,
               ),
@@ -697,7 +552,7 @@ class _QuestionBlock extends StatelessWidget {
             alignment: Alignment.center,
             child: Text(
               '$number',
-              style: _PreviewTypography.body.copyWith(
+              style: KaiweLessonTypography.body.copyWith(
                 color: Colors.white,
                 fontWeight: FontWeight.w600,
                 height: 1,
@@ -710,7 +565,7 @@ class _QuestionBlock extends StatelessWidget {
               constraints: const BoxConstraints(maxWidth: 475),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: _PreviewTypography.gap,
+                spacing: KaiweLessonTypography.gap,
                 children: [
                   Row(
                     spacing: 10,
@@ -723,10 +578,11 @@ class _QuestionBlock extends StatelessWidget {
                               child: KaiweCourseText(
                                 question.question,
                                 inlineOnly: true,
-                                style: _PreviewTypography.subheading.copyWith(
-                                  height: 1,
-                                  color: KaiweColors.ink,
-                                ),
+                                style: KaiweLessonTypography.subheading
+                                    .copyWith(
+                                      height: 1,
+                                      color: KaiweColors.ink,
+                                    ),
                               ),
                             ),
                             if (onEdit != null)
@@ -791,164 +647,14 @@ class _LessonBlockView extends StatelessWidget {
 
   final LessonBlock block;
 
-  Widget _heading(TextStyle style) => KaiweCourseText(
-    block.title ?? block.text ?? '',
-    style: style,
-    inlineOnly: true,
-  );
-
   @override
   Widget build(BuildContext context) {
     return switch (block.type) {
-      LessonBlockType.heading => _heading(_PreviewTypography.title),
-      LessonBlockType.heading2 => _heading(_PreviewTypography.section),
-      LessonBlockType.heading3 => _heading(_PreviewTypography.subheading),
-      LessonBlockType.paragraph => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: _PreviewTypography.gap,
-        children: [
-          if (block.title != null)
-            KaiweCourseText(
-              block.title!,
-              style: _PreviewTypography.section,
-              inlineOnly: true,
-            ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: _PreviewTypography.measure,
-            ),
-            child: KaiweCourseText(
-              block.text ?? '',
-              style: _PreviewTypography.body,
-            ),
-          ),
-        ],
-      ),
-      LessonBlockType.bulletList || LessonBlockType.numberedList => _list(),
-      LessonBlockType.highlight => _highlight(),
-      LessonBlockType.definitions => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: _PreviewTypography.gap,
-        children: [
-          Row(
-            children: [
-              const SizedBox(
-                width: 30,
-                height: 30,
-                child: Center(
-                  child: Text('📌', style: TextStyle(fontSize: 25, height: 1)),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Flexible(
-                child: KaiweCourseText(
-                  block.title ?? 'Key Definitions/Summary',
-                  style: _PreviewTypography.section,
-                ),
-              ),
-            ],
-          ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: _PreviewTypography.measure,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final entry in block.items.entries)
-                  KaiweCourseText(
-                    '**${entry.key}** – ${entry.value}',
-                    inlineOnly: true,
-                    style: _PreviewTypography.body.copyWith(
-                      fontSize: 16,
-                      letterSpacing: -.32,
-                      color: KaiweColors.ink,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
       LessonBlockType.textInput ||
       LessonBlockType.audioResponse ||
       LessonBlockType.imageResponse => _ResponsePrompt(block: block),
-      LessonBlockType.multipleChoice => const SizedBox.shrink(),
+      _ => KaiweLessonContent(block: block),
     };
-  }
-
-  Widget _list() {
-    final items = (block.text ?? '')
-        .split(RegExp(r'\r?\n(?=\S)'))
-        .where((item) => item.trim().isNotEmpty)
-        .toList();
-    final numbered = block.type == LessonBlockType.numberedList;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: _PreviewTypography.measure),
-      child: Column(
-        children: [
-          for (var i = 0; i < items.length; i++)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                SizedBox(
-                  width: numbered ? 30 : 21,
-                  child: Text(
-                    numbered ? '${i + 1}.' : '  •',
-                    style: _PreviewTypography.body,
-                  ),
-                ),
-                Expanded(
-                  child: KaiweCourseText(
-                    items[i].replaceAll(RegExp(r'\n[ \t]+'), '\n').trim(),
-                    style: _PreviewTypography.body,
-                    inlineOnly: true,
-                  ),
-                ),
-              ],
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _highlight() {
-    const ink = Color(0xFF0E4D8F);
-    return Container(
-      width: _PreviewTypography.measure,
-      padding: const EdgeInsets.all(25),
-      decoration: BoxDecoration(
-        color: const Color(0xFFEDF6FF),
-        borderRadius: BorderRadius.circular(30),
-      ),
-      child: Row(
-        spacing: 20,
-        children: [
-          SvgPicture.asset(KaiweAssets.highlight, width: 30, height: 30),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 5,
-              children: [
-                KaiweCourseText(
-                  (block.title ?? 'Highlight').toUpperCase(),
-                  style: _PreviewTypography.eyebrow.copyWith(color: ink),
-                ),
-                KaiweCourseText(
-                  block.text ?? '',
-                  style: _PreviewTypography.body.copyWith(
-                    fontSize: 16,
-                    letterSpacing: -.32,
-                    color: ink,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }
 
@@ -1030,7 +736,7 @@ class _AnswerOption extends StatelessWidget {
                 ),
                 child: Text(
                   letter,
-                  style: _PreviewTypography.body.copyWith(
+                  style: KaiweLessonTypography.body.copyWith(
                     height: 1,
                     color: selected ? Colors.white : KaiweColors.ink,
                   ),
@@ -1039,7 +745,7 @@ class _AnswerOption extends StatelessWidget {
               Expanded(
                 child: KaiweCourseText(
                   text,
-                  style: _PreviewTypography.body.copyWith(
+                  style: KaiweLessonTypography.body.copyWith(
                     height: selected ? 1.2 : 2.1,
                     fontWeight: FontWeight.w500,
                     color: selected ? const Color(0xFF197836) : KaiweColors.ink,

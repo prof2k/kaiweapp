@@ -28,6 +28,20 @@ class _CourseHeroTitleStack extends StatelessWidget {
     final collapsed = collapseProgress > 0.35;
     final detailHeightFactor = (1 - collapseProgress).clamp(0.0, 1.0);
 
+    final expandedCompletion = completionBar == null
+        ? const SizedBox.shrink()
+        : _CollapsingFade(
+            heightFactor: detailHeightFactor,
+            opacity: detailOpacity,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 16),
+                completionBar!.withLabel(),
+              ],
+            ),
+          );
+
     if (draft) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -51,18 +65,7 @@ class _CourseHeroTitleStack extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: titleStyle,
           ),
-          if (completionBar != null)
-            _CollapsingFade(
-              heightFactor: detailHeightFactor,
-              opacity: detailOpacity,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SizedBox(height: 16),
-                  completionBar!.withLabel(),
-                ],
-              ),
-            ),
+          expandedCompletion,
         ],
       );
     }
@@ -87,6 +90,7 @@ class _CourseHeroTitleStack extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: titleStyle,
         ),
+        expandedCompletion,
         _CollapsingFade(
           heightFactor: detailHeightFactor,
           opacity: detailOpacity,
@@ -241,6 +245,7 @@ class _CompletionBar extends StatelessWidget {
     required this.value,
     this.segmentCount = _defaultSegmentCount,
     this.showLabel = false,
+    this.masteredModules,
   });
 
   factory _CompletionBar.forProgress({
@@ -264,6 +269,16 @@ class _CompletionBar extends StatelessWidget {
     );
   }
 
+  factory _CompletionBar.forMastery(List<bool> modules) {
+    return _CompletionBar(
+      value: modules.isEmpty
+          ? 0
+          : modules.where((mastered) => mastered).length / modules.length,
+      segmentCount: modules.length,
+      masteredModules: modules,
+    );
+  }
+
   static const minWidth = 270.0;
   static const labeledMinWidth = 390.0;
   static const _defaultSegmentCount = 8;
@@ -274,12 +289,14 @@ class _CompletionBar extends StatelessWidget {
   final double value;
   final int segmentCount;
   final bool showLabel;
+  final List<bool>? masteredModules;
 
   _CompletionBar withLabel() {
     return _CompletionBar(
       value: value,
       segmentCount: segmentCount,
       showLabel: true,
+      masteredModules: masteredModules,
     );
   }
 
@@ -294,9 +311,13 @@ class _CompletionBar extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (showLabel) ...[
-            const Text(
-              'Completion:',
-              style: TextStyle(color: Colors.white, fontSize: 14, height: 1),
+            Text(
+              masteredModules == null ? 'Completion:' : 'Mastery:',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                height: 1,
+              ),
             ),
             const SizedBox(width: 12),
           ],
@@ -306,6 +327,7 @@ class _CompletionBar extends StatelessWidget {
             width: _trackWidth,
             height: _trackHeight,
             gap: _segmentGap,
+            masteredModules: masteredModules,
           ),
           const SizedBox(width: 12),
           Container(
@@ -338,6 +360,7 @@ class _CompletionSegmentTrack extends StatelessWidget {
     required this.width,
     required this.height,
     required this.gap,
+    this.masteredModules,
   });
 
   final double value;
@@ -345,12 +368,15 @@ class _CompletionSegmentTrack extends StatelessWidget {
   final double width;
   final double height;
   final double gap;
+  final List<bool>? masteredModules;
 
   @override
   Widget build(BuildContext context) {
     final clampedValue = value.clamp(0.0, 1.0);
+    if (masteredModules?.isEmpty ?? false) return SizedBox(width: width);
     final safeSegmentCount = segmentCount <= 0 ? 1 : segmentCount;
     final completedSegments = (clampedValue * safeSegmentCount).round();
+    final segmentGap = gap.clamp(0.0, width / safeSegmentCount / 2);
 
     return SizedBox(
       width: width,
@@ -362,7 +388,8 @@ class _CompletionSegmentTrack extends StatelessWidget {
               child: KeyedSubtree(
                 key: ValueKey('completion-segment:$index'),
                 child: _CompletionSegment(
-                  filled: index < completedSegments,
+                  filled:
+                      masteredModules?[index] ?? (index < completedSegments),
                   borderRadius: BorderRadius.horizontal(
                     left: index == 0 ? const Radius.circular(999) : Radius.zero,
                     right: index == safeSegmentCount - 1
@@ -372,7 +399,7 @@ class _CompletionSegmentTrack extends StatelessWidget {
                 ),
               ),
             ),
-            if (index != safeSegmentCount - 1) SizedBox(width: gap),
+            if (index != safeSegmentCount - 1) SizedBox(width: segmentGap),
           ],
         ],
       ),

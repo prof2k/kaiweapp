@@ -697,15 +697,15 @@ class _PreviewWorkspace extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Overview', style: _PreviewTypography.title),
-                const SizedBox(height: _PreviewTypography.gap),
+                const Text('Overview', style: KaiweLessonTypography.title),
+                const SizedBox(height: KaiweLessonTypography.gap),
                 if (package.course.overview.trim().isEmpty)
                   const Text(
                     'No overview has been generated yet.',
-                    style: _PreviewTypography.body,
+                    style: KaiweLessonTypography.body,
                   )
                 else
-                  _PreviewMarkdown(package.course.overview),
+                  KaiweLessonMarkdown(package.course.overview),
                 const SizedBox(height: 32),
                 _ReviewMetricWrap(
                   metrics: [
@@ -1086,7 +1086,7 @@ class _PreviewLessonReviewCard extends StatelessWidget {
       previewPage: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: _PreviewTypography.gap,
+        spacing: KaiweLessonTypography.gap,
         children: [
           Row(
             children: [
@@ -1096,12 +1096,12 @@ class _PreviewLessonReviewCard extends StatelessWidget {
                   children: [
                     Text(
                       'LESSON ${index + 1}',
-                      style: _PreviewTypography.eyebrow,
+                      style: KaiweLessonTypography.eyebrow,
                     ),
                     const SizedBox(height: 20),
                     KaiweCourseText(
                       lesson.title,
-                      style: _PreviewTypography.title,
+                      style: KaiweLessonTypography.title,
                       inlineOnly: true,
                     ),
                     if (hasIntro) ...[

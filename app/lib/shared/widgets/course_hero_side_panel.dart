@@ -10,6 +10,7 @@ class _CourseHeroSideStack extends StatelessWidget {
     required this.accentColor,
     this.onDelete,
     this.showModeControl = true,
+    this.studentReportActions,
   });
 
   final double width;
@@ -20,6 +21,7 @@ class _CourseHeroSideStack extends StatelessWidget {
   final Color accentColor;
   final VoidCallback? onDelete;
   final bool showModeControl;
+  final Widget? studentReportActions;
 
   @override
   Widget build(BuildContext context) {
@@ -100,7 +102,14 @@ class _CourseHeroSideStack extends StatelessWidget {
             opacity: metadataOpacity,
             child: IgnorePointer(
               ignoring: metadataOpacity == 0,
-              child: CourseMetadataPanel(course: course, color: accentColor),
+              child: ExcludeFocus(
+                excluding: metadataOpacity == 0,
+                child: CourseMetadataPanel(
+                  course: course,
+                  color: accentColor,
+                  studentReportActions: studentReportActions,
+                ),
+              ),
             ),
           ),
         ],
@@ -113,11 +122,13 @@ class CourseMetadataPanel extends StatelessWidget {
   const CourseMetadataPanel({
     required this.course,
     required this.color,
+    this.studentReportActions,
     super.key,
   });
 
   final StudioCourse course;
   final Color color;
+  final Widget? studentReportActions;
 
   @override
   Widget build(BuildContext context) {
@@ -141,6 +152,16 @@ class CourseMetadataPanel extends StatelessWidget {
               value: course.curriculum,
               isLast: true,
             ),
+            if (studentReportActions case final actions?)
+              IconButtonTheme(
+                data: IconButtonThemeData(
+                  style: IconButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    disabledForegroundColor: Colors.white38,
+                  ),
+                ),
+                child: actions,
+              ),
           ],
         ),
       ),

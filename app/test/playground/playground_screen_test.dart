@@ -18,6 +18,7 @@ import 'package:kaiwe/domain/models/student_progress_report.dart';
 import 'package:kaiwe/domain/sample/sample_fractions_package.dart';
 import 'package:kaiwe/playground/screens/playground_screen.dart';
 import 'package:kaiwe/playground/view_models/playground_view_model.dart';
+import 'package:kaiwe/shared/widgets/course_hero_header.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -90,7 +91,9 @@ void main() {
       find.descendant(of: wrongChoice, matching: find.text('Whole → complete')),
       findsOneWidget,
     );
-    await tester.ensureVisible(wrongChoice);
+    await Scrollable.ensureVisible(tester.element(wrongChoice), alignment: .5);
+    await tester.pump();
+    expect(wrongChoice.hitTestable(), findsOneWidget);
     await tester.tap(wrongChoice);
     await tester.pump(const Duration(milliseconds: 100));
 
@@ -213,6 +216,23 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 100));
+
+    final hero = find.byType(CourseHeroHeader);
+    final metadata = find.byType(CourseMetadataPanel);
+    expect(
+      find.descendant(of: hero, matching: find.text('0%')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('completion-segment:0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('completion-segment:1')), findsNothing);
+    expect(
+      tester.getBottomLeft(metadata).dy,
+      lessThanOrEqualTo(tester.getBottomLeft(hero).dy),
+    );
+    expect(
+      find.byTooltip('Share progress report').hitTestable(),
+      findsOneWidget,
+    );
 
     final download = find.byKey(
       const ValueKey('playground-progress-report-save'),

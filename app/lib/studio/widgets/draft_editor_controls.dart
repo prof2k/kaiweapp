@@ -153,7 +153,7 @@ class _HintSection extends StatelessWidget {
               SvgPicture.asset(KaiweAssets.hint, width: 15, height: 15),
               Text(
                 'Hint',
-                style: _PreviewTypography.body.copyWith(
+                style: KaiweLessonTypography.body.copyWith(
                   height: 1,
                   fontWeight: FontWeight.w500,
                   color: KaiweColors.ink,

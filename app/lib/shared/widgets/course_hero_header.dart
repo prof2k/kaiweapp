@@ -36,6 +36,8 @@ class CourseHeroHeader extends StatelessWidget {
     this.onDownload,
     this.showModeControl = true,
     this.headerMode = KaiweMode.studio,
+    this.masteredModules,
+    this.studentReportActions,
     super.key,
   });
 
@@ -59,6 +61,8 @@ class CourseHeroHeader extends StatelessWidget {
   final VoidCallback? onDownload;
   final bool showModeControl;
   final KaiweMode headerMode;
+  final List<bool>? masteredModules;
+  final Widget? studentReportActions;
 
   static const previewExpandedHeight = 427.0;
   static const editExpandedHeight = 423.0;
@@ -93,8 +97,13 @@ class CourseHeroHeader extends StatelessWidget {
   static double expandedHeightFor({
     required StudioCourse course,
     required bool editMode,
+    KaiweMode headerMode = KaiweMode.studio,
   }) {
-    final baseHeight = editMode ? editExpandedHeight : previewExpandedHeight;
+    final baseHeight = headerMode == KaiweMode.playground
+        ? 515.0
+        : editMode
+        ? editExpandedHeight
+        : previewExpandedHeight;
     final titleLength = course.title.characters.length;
     final wrapAllowance = titleLength <= 42
         ? 0.0
@@ -108,7 +117,11 @@ class CourseHeroHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final heroHeight =
         height ??
-        expandedHeightFor(course: course, editMode: draft || editMode);
+        expandedHeightFor(
+          course: course,
+          editMode: draft || editMode,
+          headerMode: headerMode,
+        );
     final t = collapseProgress.clamp(0.0, 1.0);
     final titleSize = _lerp(47, 12, t);
     final titleLetterSpacing = _lerp(0, 2, t);
@@ -161,16 +174,18 @@ class CourseHeroHeader extends StatelessWidget {
             );
             final panelStart = constraints.maxWidth - panelRight - panelWidth;
             final leftPaneWidth = panelStart - titleStart;
-            final editCompletionBar = draft && editProgress != null
+            final completionBar = draft && editProgress != null
                 ? _CompletionBar.forProgress(
                     progress: editProgress!,
                     moduleCount: moduleCount,
                   )
+                : headerMode == KaiweMode.playground && masteredModules != null
+                ? _CompletionBar.forMastery(masteredModules!)
                 : null;
-            final completionWidth = editCompletionBar == null
+            final completionWidth = completionBar == null
                 ? 0.0
                 : _CompletionBar.minWidth;
-            final completionGap = editCompletionBar == null ? 0.0 : 28.0;
+            final completionGap = completionBar == null ? 0.0 : 28.0;
             final collapsedCompletionProgress = ((t - .42) / .36).clamp(
               0.0,
               1.0,
@@ -188,7 +203,7 @@ class CourseHeroHeader extends StatelessWidget {
               titleStyle,
               titleMaxWidth,
             );
-            final expandedTitleColumnFloor = editCompletionBar == null
+            final expandedTitleColumnFloor = completionBar == null
                 ? 330.0
                 : _CompletionBar.labeledMinWidth;
             final expandedTitleColumnWidth = [
@@ -308,12 +323,12 @@ class CourseHeroHeader extends StatelessWidget {
                                               collapseProgress: t,
                                               detailOpacity: detailOpacity,
                                               accentColor: secondaryColor,
-                                              completionBar: editCompletionBar,
+                                              completionBar: completionBar,
                                               onDownload: onDownload,
                                             ),
                                           ),
                                         ),
-                                        if (editCompletionBar != null &&
+                                        if (completionBar != null &&
                                             collapsedCompletionProgress > 0)
                                           ClipRect(
                                             child: Align(
@@ -330,7 +345,7 @@ class CourseHeroHeader extends StatelessWidget {
                                                   ),
                                                   child: SizedBox(
                                                     width: completionWidth,
-                                                    child: editCompletionBar,
+                                                    child: completionBar,
                                                   ),
                                                 ),
                                               ),
@@ -425,6 +440,7 @@ class CourseHeroHeader extends StatelessWidget {
                             metadataOpacity: detailOpacity,
                             accentColor: secondaryColor,
                             onDelete: onDelete,
+                            studentReportActions: studentReportActions,
                             showModeControl: showModeControl,
                           ),
                         ),
@@ -473,6 +489,8 @@ class CourseHeroHeaderDelegate extends SliverPersistentHeaderDelegate {
     this.onDownload,
     this.showModeControl = true,
     this.headerMode = KaiweMode.studio,
+    this.masteredModules,
+    this.studentReportActions,
   });
 
   final StudioCourse course;
@@ -492,10 +510,15 @@ class CourseHeroHeaderDelegate extends SliverPersistentHeaderDelegate {
   final VoidCallback? onDownload;
   final bool showModeControl;
   final KaiweMode headerMode;
+  final List<bool>? masteredModules;
+  final Widget? studentReportActions;
 
   @override
-  double get maxExtent =>
-      CourseHeroHeader.expandedHeightFor(course: course, editMode: editMode);
+  double get maxExtent => CourseHeroHeader.expandedHeightFor(
+    course: course,
+    editMode: editMode,
+    headerMode: headerMode,
+  );
 
   @override
   double get minExtent =>
@@ -534,6 +557,8 @@ class CourseHeroHeaderDelegate extends SliverPersistentHeaderDelegate {
       onIconTap: onIconTap,
       onDownload: onDownload,
       showModeControl: showModeControl,
+      masteredModules: masteredModules,
+      studentReportActions: studentReportActions,
       headerMode: headerMode,
     );
   }
@@ -553,6 +578,8 @@ class CourseHeroHeaderDelegate extends SliverPersistentHeaderDelegate {
         onIconTap != oldDelegate.onIconTap ||
         onDownload != oldDelegate.onDownload ||
         showModeControl != oldDelegate.showModeControl ||
+        masteredModules != oldDelegate.masteredModules ||
+        studentReportActions != oldDelegate.studentReportActions ||
         headerMode != oldDelegate.headerMode;
   }
 }
