@@ -10,7 +10,7 @@ class _BlockEditor extends StatefulWidget {
     required this.label,
     required this.onSaved,
     required this.onPatch,
-    this.onEditWithGemma,
+    this.onEditWithKaiweAi,
     super.key,
   });
 
@@ -22,12 +22,13 @@ class _BlockEditor extends StatefulWidget {
     LessonDraft currentLesson,
   )
   onPatch;
-  final Future<GemmaEditResponse> Function(
-    GemmaEditTarget target,
+  final Future<KaiweAiEditResponse> Function(
+    KaiweAiEditTarget target,
     String instruction,
     String? audioPath,
+    InferenceCancellationToken cancellationToken,
   )?
-  onEditWithGemma;
+  onEditWithKaiweAi;
 
   @override
   State<_BlockEditor> createState() => _BlockEditorState();
@@ -106,15 +107,15 @@ class _BlockEditorState extends State<_BlockEditor> {
       label: widget.label,
       onSaved: widget.onSaved,
       onPatch: widget.onPatch,
-      onEditWithGemma: widget.onEditWithGemma == null
+      onEditWithKaiweAi: widget.onEditWithKaiweAi == null
           ? null
-          : _openNativeLessonGemma,
+          : _openNativeLessonKaiweAi,
     );
   }
 
   LessonDraft get _activeLesson => _nativeLessonSnapshot ?? widget.lesson;
 
-  Future<void> _openNativeLessonGemma() async {
+  Future<void> _openNativeLessonKaiweAi() async {
     final nativeState = _nativeEditorKey.currentState;
     await nativeState?.saveNow();
     final lesson = nativeState?.currentLesson ?? widget.lesson;
@@ -128,7 +129,7 @@ class _BlockEditorState extends State<_BlockEditor> {
       selection: TextSelection.collapsed(offset: markdown.length),
     );
     try {
-      await _openLessonGemma();
+      await _openLessonKaiweAi();
     } finally {
       _nativeLessonSnapshot = null;
     }
@@ -167,7 +168,7 @@ class _BlockEditorState extends State<_BlockEditor> {
           Positioned(
             right: 0,
             top: -48,
-            child: _SelectionGemmaMenu(onTap: _openSelectionGemma),
+            child: _SelectionKaiweAiMenu(onTap: _openSelectionKaiweAi),
           ),
       ],
     );
@@ -181,25 +182,25 @@ class _BlockEditorState extends State<_BlockEditor> {
         selection.end <= _markdownController.text.length;
   }
 
-  Future<void> _openLessonGemma() async {
+  Future<void> _openLessonKaiweAi() async {
     final lesson = _activeLesson;
-    final target = GemmaEditTarget(
-      kind: GemmaEditTargetKind.lesson,
+    final target = KaiweAiEditTarget(
+      kind: KaiweAiEditTargetKind.lesson,
       label: lesson.title,
       lessonId: lesson.id,
       context: _markdownController.text.trim(),
       markdown: _markdownController.text,
       markdownBlocks: _markdownBlockContexts(),
     );
-    await _openGemmaPopup(target);
+    await _openKaiweAiPopup(target);
   }
 
-  Future<void> _openSelectionGemma() async {
+  Future<void> _openSelectionKaiweAi() async {
     if (!_hasSelectedText) return;
     final selection = _markdownController.selection;
     final selectedText = selection.textInside(_markdownController.text);
-    final target = GemmaEditTarget(
-      kind: GemmaEditTargetKind.selection,
+    final target = KaiweAiEditTarget(
+      kind: KaiweAiEditTargetKind.selection,
       label: '${widget.lesson.title} selection',
       lessonId: widget.lesson.id,
       blockId: _nearestBlockIdForSelection(selection.start),
@@ -210,60 +211,67 @@ class _BlockEditorState extends State<_BlockEditor> {
       markdown: _markdownController.text,
       markdownBlocks: _markdownBlockContexts(),
     );
-    await _openGemmaPopup(target);
+    await _openKaiweAiPopup(target);
   }
 
-  Future<void> _openGemmaPopup(GemmaEditTarget target) async {
-    final submit = widget.onEditWithGemma;
+  Future<void> _openKaiweAiPopup(KaiweAiEditTarget target) async {
+    final submit = widget.onEditWithKaiweAi;
     if (submit == null) return;
     await showDialog<void>(
       context: context,
       barrierColor: Colors.black.withValues(alpha: .18),
       builder: (context) {
-        return GemmaEditPopup(
+        return KaiweAiEditPopup(
           target: target,
-          onSubmitted: (instruction, audioPath) async {
-            final response = await submit(target, instruction, audioPath);
+          onSubmitted: (instruction, audioPath, cancellationToken) async {
+            final response = await submit(
+              target,
+              instruction,
+              audioPath,
+              cancellationToken,
+            );
             final applied = await _applyMarkdownEditIfNeeded(target, response);
             return applied
-                ? GemmaEditResponse(
+                ? KaiweAiEditResponse(
                     message: response.message,
                     summary: response.summary,
+                    route: response.route,
                     actions: const [],
                   )
                 : response;
           },
-          onApplyAction: (action) => _applyProposedGemmaAction(target, action),
+          onApplyAction: (action) =>
+              _applyProposedKaiweAiAction(target, action),
         );
       },
     );
   }
 
-  Future<void> _applyProposedGemmaAction(
-    GemmaEditTarget target,
-    GemmaEditAction action,
+  Future<void> _applyProposedKaiweAiAction(
+    KaiweAiEditTarget target,
+    KaiweAiEditAction action,
   ) async {
     final aiAction = action.toAiEditAction(fallbackLessonId: widget.lesson.id);
     if (aiAction == null) {
-      throw Exception('Gemma did not provide an editable proposal.');
+      throw Exception('Kaiwe AI did not provide an editable proposal.');
     }
-    final response = GemmaEditResponse(
+    final response = KaiweAiEditResponse(
       message: action.summary.isEmpty ? 'Applied edit.' : action.summary,
       actions: [aiAction],
     );
     final applied = await _applyMarkdownEditIfNeeded(target, response);
     if (!applied) {
       throw Exception(
-        'Gemma proposed an edit, but the target text could not be found.',
+        'Kaiwe AI proposed an edit, but the target text could not be found.',
       );
     }
   }
 
   Future<bool> _applyMarkdownEditIfNeeded(
-    GemmaEditTarget target,
-    GemmaEditResponse response,
+    KaiweAiEditTarget target,
+    KaiweAiEditResponse response,
   ) async {
-    if (target.kind == GemmaEditTargetKind.selection &&
+    if (target.kind == KaiweAiEditTargetKind.selection &&
         await _applySelectionEditIfNeeded(target, response)) {
       return true;
     }
@@ -271,8 +279,8 @@ class _BlockEditorState extends State<_BlockEditor> {
   }
 
   Future<bool> _applySelectionEditIfNeeded(
-    GemmaEditTarget target,
-    GemmaEditResponse response,
+    KaiweAiEditTarget target,
+    KaiweAiEditResponse response,
   ) async {
     if (target.selectionStart == null ||
         target.selectionEnd == null ||
@@ -301,8 +309,8 @@ class _BlockEditorState extends State<_BlockEditor> {
   }
 
   Future<bool> _applyMarkdownBlockEditIfNeeded(
-    GemmaEditTarget target,
-    GemmaEditResponse response,
+    KaiweAiEditTarget target,
+    KaiweAiEditResponse response,
   ) async {
     for (final action in response.actions) {
       if (!_isMarkdownMutatingAction(action)) continue;
@@ -351,7 +359,7 @@ class _BlockEditorState extends State<_BlockEditor> {
   }
 
   String? _replacementFromResponse(
-    GemmaEditResponse response,
+    KaiweAiEditResponse response,
     String? preferredTargetId,
   ) {
     for (final action in response.actions) {
@@ -410,7 +418,7 @@ class _BlockEditorState extends State<_BlockEditor> {
     return parsed.blocks.last.id;
   }
 
-  List<GemmaMarkdownBlockContext> _markdownBlockContexts() {
+  List<KaiweAiMarkdownBlockContext> _markdownBlockContexts() {
     final lesson = _activeLesson;
     final markdown = _markdownController.text;
     final encodedBlocks = [
@@ -421,7 +429,7 @@ class _BlockEditorState extends State<_BlockEditor> {
           text: _KaiweMarkdownCodec._encodeBlock(block),
         ),
     ];
-    final contexts = <GemmaMarkdownBlockContext>[];
+    final contexts = <KaiweAiMarkdownBlockContext>[];
     var searchOffset = 0;
     for (final block in encodedBlocks) {
       final value = block.text.trim();
@@ -431,7 +439,7 @@ class _BlockEditorState extends State<_BlockEditor> {
       if (start == -1) continue;
       final end = start + value.length;
       contexts.add(
-        GemmaMarkdownBlockContext(
+        KaiweAiMarkdownBlockContext(
           id: block.id,
           type: block.type,
           start: start,
@@ -555,8 +563,8 @@ class _BlockEditorState extends State<_BlockEditor> {
   }
 }
 
-class _SelectionGemmaMenu extends StatelessWidget {
-  const _SelectionGemmaMenu({required this.onTap});
+class _SelectionKaiweAiMenu extends StatelessWidget {
+  const _SelectionKaiweAiMenu({required this.onTap});
 
   final VoidCallback onTap;
 
@@ -575,10 +583,14 @@ class _SelectionGemmaMenu extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              SvgPicture.asset(KaiweAssets.gemma, width: 16, height: 16),
+              Icon(
+                Icons.auto_awesome,
+                size: 16,
+                color: KaiweColors.projectPurple,
+              ),
               const SizedBox(width: 7),
               const Text(
-                'Edit with Gemma',
+                'Edit with Kaiwe AI',
                 style: TextStyle(fontSize: 13, color: KaiweColors.ink),
               ),
             ],
@@ -595,13 +607,13 @@ class _BlockEditorActions extends StatelessWidget {
     required this.editing,
     required this.onEdit,
     required this.onRender,
-    required this.onGemma,
+    required this.onKaiweAi,
   });
 
   final bool editing;
   final VoidCallback onEdit;
   final VoidCallback onRender;
-  final VoidCallback? onGemma;
+  final VoidCallback? onKaiweAi;
 
   @override
   Widget build(BuildContext context) {
@@ -628,9 +640,9 @@ class _BlockEditorActions extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           _TinyEditorAction(
-            label: 'Edit with Gemma',
+            label: 'Edit with Kaiwe AI',
             icon: Icons.auto_awesome,
-            onTap: onGemma,
+            onTap: onKaiweAi,
           ),
         ],
       ),
@@ -1055,7 +1067,11 @@ class _CleanQuizBlock extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 30),
-              SvgPicture.asset(KaiweAssets.gemma, width: 20),
+              Icon(
+                Icons.auto_awesome,
+                size: 20,
+                color: KaiweColors.projectPurple,
+              ),
             ],
           ),
           const SizedBox(height: 22),

@@ -27,7 +27,7 @@ class StudentProgressReportService {
     var totalPracticeBlocks = 0;
     var completedPracticeBlocks = 0;
     var waivedPracticeBlocks = 0;
-    var gemmaHelpInteractions = 0;
+    var aiHelpInteractions = 0;
 
     for (var index = 0; index < course.lessons.length; index++) {
       final lesson = course.lessons[index];
@@ -77,7 +77,7 @@ class StudentProgressReportService {
       totalPracticeBlocks += interactiveBlocks.length;
       completedPracticeBlocks += assessedCount;
       waivedPracticeBlocks += lessonWaivedCount;
-      gemmaHelpInteractions += saved?.gemmaHelpInteractions ?? 0;
+      aiHelpInteractions += saved?.aiHelpInteractions ?? 0;
 
       final quizBlocks = lesson.blocks
           .where((block) => block.type == LessonBlockType.multipleChoice)
@@ -92,7 +92,7 @@ class StudentProgressReportService {
           completedPracticeBlocks: assessedCount,
           waivedPracticeBlocks: lessonWaivedCount,
           correctPracticeBlocks: correctCount,
-          gemmaHelpInteractions: saved?.gemmaHelpInteractions ?? 0,
+          aiHelpInteractions: saved?.aiHelpInteractions ?? 0,
           lastRecordedActivityAt: saved?.updatedAt,
           quizzes: [
             for (var quizIndex = 0; quizIndex < quizBlocks.length; quizIndex++)
@@ -127,7 +127,7 @@ class StudentProgressReportService {
       totalPracticeBlocks: totalPracticeBlocks,
       completedPracticeBlocks: completedPracticeBlocks,
       waivedPracticeBlocks: waivedPracticeBlocks,
-      gemmaHelpInteractions: gemmaHelpInteractions,
+      aiHelpInteractions: aiHelpInteractions,
       lessons: List.unmodifiable(lessons),
     );
   }
@@ -173,7 +173,7 @@ class StudentProgressReportService {
         '- Quizzes correct: ${report.correctQuizzes} of '
         '${report.assessedQuizzes} assessed (${report.totalQuizzes} total)',
       )
-      ..writeln('- Gemma help interactions: ${report.gemmaHelpInteractions}');
+      ..writeln('- Kaiwe AI help interactions: ${report.aiHelpInteractions}');
 
     for (final lesson in report.lessons) {
       buffer
@@ -194,7 +194,7 @@ class StudentProgressReportService {
           '- Correct practice results: ${lesson.correctPracticeBlocks} of '
           '${lesson.totalPracticeBlocks}',
         )
-        ..writeln('- Gemma help interactions: ${lesson.gemmaHelpInteractions}')
+        ..writeln('- Kaiwe AI help interactions: ${lesson.aiHelpInteractions}')
         ..writeln(
           '- Last recorded activity: '
           '${_optionalTimestamp(lesson.lastRecordedActivityAt)}',

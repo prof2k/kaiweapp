@@ -4,7 +4,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../ai/inference/inference_client.dart';
 import '../../ai/prompts/prompt_templates.dart';
@@ -14,7 +13,8 @@ import '../../domain/models/course_draft.dart';
 import '../../domain/models/learn_package.dart';
 import '../../domain/models/lesson_block.dart';
 import '../../shared/kaiwe_assets.dart';
-import '../../shared/widgets/ask_gemma.dart';
+import '../../shared/widgets/ask_kaiwe_ai.dart';
+import '../../shared/widgets/inference_source_badge.dart';
 import '../../shared/widgets/course_card.dart';
 import '../../shared/widgets/course_hero_header.dart';
 import '../../shared/widgets/kaiwe_grid_background.dart';
@@ -571,7 +571,11 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
 
   static const _tabs = [
     CourseHeroTabData(id: 'learn', label: 'Lesson', asset: KaiweAssets.modules),
-    CourseHeroTabData(id: 'support', label: 'Gemma', icon: Icons.auto_awesome),
+    CourseHeroTabData(
+      id: 'support',
+      label: 'Kaiwe AI',
+      icon: Icons.auto_awesome,
+    ),
   ];
 
   @override
@@ -666,7 +670,7 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                                       onAdvance: _completeAndAdvance,
                                     ),
                                     const SizedBox(height: 42),
-                                    _GemmaSupportSection(
+                                    _KaiweAiSupportSection(
                                       anchorKey: _supportKey,
                                       viewModel: viewModel,
                                     ),
@@ -692,11 +696,11 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                       width: sideChatWidth,
                       child: SafeArea(
                         left: false,
-                        child: AskGemmaBar.panel(
+                        child: AskKaiweAiBar.panel(
                           hintText: 'Ask for a hint...',
                           emptyText:
-                              'Stuck or curious? Ask Gemma for a hint, a simpler explanation, or another example from this lesson.',
-                          onSubmitted: _askGemma,
+                              'Stuck or curious? Ask Kaiwe AI for a hint, a simpler explanation, or another example from this lesson.',
+                          onSubmitted: _askKaiweAi,
                         ),
                       ),
                     )
@@ -707,11 +711,11 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                       bottom: 22,
                       child: SafeArea(
                         top: false,
-                        child: AskGemmaBar(
+                        child: AskKaiweAiBar(
                           hintText: 'Ask for a hint...',
                           emptyText:
-                              'Stuck or curious? Ask Gemma for a hint, a simpler explanation, or another example from this lesson.',
-                          onSubmitted: _askGemma,
+                              'Stuck or curious? Ask Kaiwe AI for a hint, a simpler explanation, or another example from this lesson.',
+                          onSubmitted: _askKaiweAi,
                         ),
                       ),
                     ),
@@ -855,15 +859,20 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
     });
   }
 
-  Future<String?> _askGemma(String instruction) async {
-    widget.viewModel.recordGemmaInteraction();
+  Future<InferenceResponse> _askKaiweAi(
+    String instruction,
+    InferenceCancellationToken cancellationToken,
+  ) {
+    widget.viewModel.recordKaiweAiInteraction();
     final services = KaiweScope.of(context);
     final viewModel = widget.viewModel;
     final lesson = viewModel.selectedLesson;
-    final response = await services.router.complete(
+    return services.router.complete(
       InferenceRequest(
         systemPrompt: PromptTemplates.playgroundTutor,
         purpose: 'student_tutor',
+        maxOutputTokens: 480,
+        cancellationToken: cancellationToken,
         prompt:
             'Help me with this lesson. Keep your answer short and do not give away quiz answers immediately.\n\nMy question:\n$instruction',
         context: {
@@ -882,7 +891,6 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
         },
       ),
     );
-    return response.text;
   }
 }
 
@@ -1058,7 +1066,8 @@ class _PerformanceSummary extends StatelessWidget {
               ),
               _StatusPill(
                 icon: Icons.auto_awesome,
-                label: '${viewModel.gemmaHelpInteractionCount} Gemma helps',
+                label:
+                    '${viewModel.kaiweAiHelpInteractionCount} Kaiwe AI helps',
               ),
             ],
           ),
@@ -1412,9 +1421,7 @@ class _LessonRunnerSection extends StatelessWidget {
                       padding: const EdgeInsets.only(bottom: 26),
                       child: _TutorFeedback(
                         message: viewModel.feedback!,
-                        sourceLabel: KaiweScope.of(context).usesFirebaseAI
-                            ? viewModel.routeLabel
-                            : null,
+                        route: viewModel.feedbackRoute,
                       ),
                     ),
                 ],
@@ -1519,8 +1526,8 @@ class _LessonMasteryBanner extends StatelessWidget {
   }
 }
 
-class _GemmaSupportSection extends StatelessWidget {
-  const _GemmaSupportSection({
+class _KaiweAiSupportSection extends StatelessWidget {
+  const _KaiweAiSupportSection({
     required this.anchorKey,
     required this.viewModel,
   });
@@ -1532,7 +1539,7 @@ class _GemmaSupportSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return _StudentSection(
       anchorKey: anchorKey,
-      title: 'Gemma help',
+      title: 'Kaiwe AI help',
       child: Container(
         padding: const EdgeInsets.all(26),
         decoration: BoxDecoration(
@@ -1544,19 +1551,19 @@ class _GemmaSupportSection extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Ask Gemma for help with this module.',
+              'Ask Kaiwe AI for help with this module.',
               style: TextStyle(fontSize: 20, height: 1.25),
             ),
             const SizedBox(height: 12),
             const Text(
-              'Ask for a simpler explanation, another example, or help reviewing a missed check. Kaiwe will use the available Gemma route.',
+              'Ask for a simpler explanation, another example, or help reviewing a missed check.',
               style: TextStyle(color: KaiweColors.mutedInk, height: 1.5),
             ),
             const SizedBox(height: 18),
             _StatusPill(
               icon: Icons.forum_outlined,
               label:
-                  '${viewModel.gemmaHelpInteractionsForLesson(viewModel.selectedLessonIndex)} saved help interactions',
+                  '${viewModel.aiHelpInteractionsForLesson(viewModel.selectedLessonIndex)} saved help interactions',
             ),
           ],
         ),
@@ -2289,10 +2296,10 @@ class KaiweActionButton extends StatelessWidget {
 }
 
 class _TutorFeedback extends StatelessWidget {
-  const _TutorFeedback({required this.message, this.sourceLabel});
+  const _TutorFeedback({required this.message, this.route});
 
   final String message;
-  final String? sourceLabel;
+  final InferenceRoute? route;
 
   @override
   Widget build(BuildContext context) {
@@ -2305,16 +2312,16 @@ class _TutorFeedback extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SvgPicture.asset(KaiweAssets.gemma, width: 22, height: 22),
+          Icon(Icons.auto_awesome, size: 22, color: KaiweColors.projectPurple),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(message, style: const TextStyle(height: 1.55)),
-                if (sourceLabel case final String label) ...[
+                if (route case final source?) ...[
                   const SizedBox(height: 6),
-                  Text(label, style: Theme.of(context).textTheme.bodySmall),
+                  InferenceSourceBadge(route: source),
                 ],
               ],
             ),

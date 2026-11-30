@@ -112,7 +112,7 @@ void main() {
     final package = _packageWithLessons(const [
       LessonDraft(id: 'multi-lesson', title: 'Unit fractions', blocks: [block]),
     ]);
-    final client = _OpenRouterTestClient();
+    final client = _FirebaseTestClient();
     final services = KaiweServices(
       inferenceRouter: InferenceRouter(clients: [client]),
     );
@@ -208,7 +208,7 @@ void main() {
     expect(find.textContaining('saved to'), findsNothing);
   });
 
-  testWidgets('student Ask Gemma can use OpenRouter without a local model', (
+  testWidgets('student Ask Kaiwe AI can use Firebase without a local model', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -217,7 +217,7 @@ void main() {
     final package = _packageWithLessons(const [
       LessonDraft(id: 'help-lesson', title: 'Fraction help', blocks: []),
     ]);
-    final client = _OpenRouterTestClient();
+    final client = _FirebaseTestClient();
     final services = KaiweServices(
       inferenceRouter: InferenceRouter(clients: [client]),
     );
@@ -238,18 +238,15 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 100));
-    expect(
-      services.modelRuntimeSettingsRepository.settings.liteRtModelPath,
-      isEmpty,
-    );
 
     await tester.enterText(find.byType(TextField), 'Can you explain halves?');
     await tester.tap(find.byIcon(Icons.arrow_upward));
     await tester.pump(const Duration(milliseconds: 100));
 
+    expect(find.text('Cloud'), findsOneWidget);
     expect(client.requestCount, 1);
     expect(client.lastRequest?.context['currentLessonId'], 'help-lesson');
-    expect(viewModel.gemmaHelpInteractionCount, 1);
+    expect(viewModel.kaiweAiHelpInteractionCount, 1);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -268,7 +265,7 @@ void main() {
       final package = _packageWithLessons(const [
         LessonDraft(id: 'audio-lesson', title: 'Pattern talk', blocks: [block]),
       ]);
-      final client = _OpenRouterTestClient(correct: true);
+      final client = _FirebaseTestClient(correct: true);
       final services = KaiweServices(
         inferenceRouter: InferenceRouter(clients: [client]),
       );
@@ -388,8 +385,8 @@ LearnPackage _packageWithLessons(List<LessonDraft> lessons) {
   return source.copyWith(course: source.course.copyWith(lessons: lessons));
 }
 
-class _OpenRouterTestClient implements InferenceClient {
-  _OpenRouterTestClient({this.correct = false});
+class _FirebaseTestClient implements InferenceClient {
+  _FirebaseTestClient({this.correct = false});
 
   final bool correct;
   int requestCount = 0;
@@ -399,7 +396,7 @@ class _OpenRouterTestClient implements InferenceClient {
   Future<bool> get isAvailable async => true;
 
   @override
-  InferenceRoute get route => InferenceRoute.openRouter;
+  InferenceRoute get route => InferenceRoute.firebaseAI;
 
   @override
   Future<InferenceResponse> complete(InferenceRequest request) async {

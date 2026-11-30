@@ -231,7 +231,7 @@ class _LegacyBlockEditor extends StatefulWidget {
     required this.label,
     required this.onSaved,
     required this.onPatch,
-    this.onEditWithGemma,
+    this.onEditWithKaiweAi,
     super.key,
   });
 
@@ -243,7 +243,7 @@ class _LegacyBlockEditor extends StatefulWidget {
     LessonDraft currentLesson,
   )
   onPatch;
-  final VoidCallback? onEditWithGemma;
+  final VoidCallback? onEditWithKaiweAi;
 
   @override
   State<_LegacyBlockEditor> createState() => _LegacyBlockEditorState();
@@ -344,7 +344,7 @@ class _LegacyBlockEditorState extends State<_LegacyBlockEditor> {
               ),
               const SizedBox(width: 10),
               InkWell(
-                onTap: widget.onEditWithGemma,
+                onTap: widget.onEditWithKaiweAi,
                 borderRadius: BorderRadius.circular(16),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
@@ -364,7 +364,10 @@ class _LegacyBlockEditorState extends State<_LegacyBlockEditor> {
                         color: KaiweColors.ink,
                       ),
                       SizedBox(width: 7),
-                      Text('Edit with Gemma', style: TextStyle(fontSize: 12)),
+                      Text(
+                        'Edit with Kaiwe AI',
+                        style: TextStyle(fontSize: 12),
+                      ),
                     ],
                   ),
                 ),

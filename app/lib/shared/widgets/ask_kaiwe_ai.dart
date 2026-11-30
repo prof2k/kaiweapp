@@ -3,25 +3,32 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
+import '../../ai/inference/inference_client.dart';
 import '../../app/theme/kaiwe_colors.dart';
-import '../../domain/models/gemma_edit.dart';
+import '../../domain/models/ai_edit.dart';
 import '../kaiwe_assets.dart';
+import 'inference_source_badge.dart';
 
-typedef GemmaTextSubmit = Future<String?> Function(String instruction);
-typedef GemmaContextSubmit =
-    Future<GemmaEditResponse> Function(String instruction, String? audioPath);
-typedef GemmaActionApply = Future<void> Function(GemmaEditAction action);
+typedef KaiweAiTextSubmit =
+    Future<InferenceResponse> Function(
+      String instruction,
+      InferenceCancellationToken cancellationToken,
+    );
+typedef KaiweAiContextSubmit =
+    Future<KaiweAiEditResponse> Function(
+      String instruction,
+      String? audioPath,
+      InferenceCancellationToken cancellationToken,
+    );
+typedef KaiweAiActionApply = Future<void> Function(KaiweAiEditAction action);
 
-const _gemmaRetryCount = 3;
-
-class AskGemmaBar extends StatefulWidget {
-  const AskGemmaBar({
-    this.hintText = 'Ask Gemma anything about this course...',
+class AskKaiweAiBar extends StatefulWidget {
+  const AskKaiweAiBar({
+    this.hintText = 'Ask Kaiwe AI anything about this course...',
     this.emptyText =
         'Ask for a rewrite, a clearer objective, or a quick check on this draft.',
     this.onSubmitted,
@@ -30,8 +37,8 @@ class AskGemmaBar extends StatefulWidget {
     super.key,
   });
 
-  const AskGemmaBar.panel({
-    this.hintText = 'Ask Gemma anything about this course...',
+  const AskKaiweAiBar.panel({
+    this.hintText = 'Ask Kaiwe AI anything about this course...',
     this.emptyText =
         'Ask for a rewrite, a clearer objective, or a quick check on this draft.',
     this.onSubmitted,
@@ -41,21 +48,22 @@ class AskGemmaBar extends StatefulWidget {
 
   final String hintText;
   final String emptyText;
-  final GemmaTextSubmit? onSubmitted;
+  final KaiweAiTextSubmit? onSubmitted;
   final VoidCallback? onClose;
   final bool panel;
 
   @override
-  State<AskGemmaBar> createState() => _AskGemmaBarState();
+  State<AskKaiweAiBar> createState() => _AskKaiweAiBarState();
 }
 
-class _AskGemmaBarState extends State<AskGemmaBar>
+class _AskKaiweAiBarState extends State<AskKaiweAiBar>
     with SingleTickerProviderStateMixin {
   late final AnimationController _glowController;
   final TextEditingController _controller = TextEditingController();
   final ScrollController _conversationController = ScrollController();
-  final List<_AskGemmaMessage> _messages = [];
-  Timer? _streamTimer;
+  final List<_AskKaiweAiMessage> _messages = [];
+  InferenceCancellationToken? _requestToken;
+  InferenceRoute? _route;
   bool working = false;
   String? status;
   String? _retryInstruction;
@@ -71,7 +79,7 @@ class _AskGemmaBarState extends State<AskGemmaBar>
 
   @override
   void dispose() {
-    _streamTimer?.cancel();
+    _requestToken?.cancel();
     _glowController.dispose();
     _controller.dispose();
     _conversationController.dispose();
@@ -96,7 +104,11 @@ class _AskGemmaBarState extends State<AskGemmaBar>
         children: [
           Row(
             children: [
-              SvgPicture.asset(KaiweAssets.gemma, width: 21, height: 21),
+              Icon(
+                Icons.auto_awesome,
+                size: 21,
+                color: KaiweColors.projectPurple,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: TextField(
@@ -186,16 +198,20 @@ class _AskGemmaBarState extends State<AskGemmaBar>
         children: [
           Row(
             children: [
-              SvgPicture.asset(KaiweAssets.gemma, width: 25, height: 25),
+              Icon(
+                Icons.auto_awesome,
+                size: 25,
+                color: KaiweColors.projectPurple,
+              ),
               const SizedBox(width: 10),
               const Text(
-                'Gemma',
+                'Kaiwe AI',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
               ),
               const Spacer(),
               if (widget.onClose != null)
                 IconButton(
-                  tooltip: 'Close Gemma',
+                  tooltip: 'Close Kaiwe AI',
                   onPressed: widget.onClose,
                   icon: const Icon(Icons.close, size: 20),
                 ),
@@ -234,7 +250,7 @@ class _AskGemmaBarState extends State<AskGemmaBar>
                       ),
                     )
                   : ListView.builder(
-                      key: const ValueKey('ask-gemma-conversation'),
+                      key: const ValueKey('ask-kaiweAi-conversation'),
                       controller: _conversationController,
                       padding: EdgeInsets.zero,
                       itemCount:
@@ -243,16 +259,16 @@ class _AskGemmaBarState extends State<AskGemmaBar>
                           (_retryInstruction != null && !working ? 1 : 0),
                       itemBuilder: (context, index) {
                         if (index < _messages.length) {
-                          return _AskGemmaMessageBubble(
-                            key: ValueKey('ask-gemma-message:$index'),
+                          return _AskKaiweAiMessageBubble(
+                            key: ValueKey('ask-kaiweAi-message:$index'),
                             message: _messages[index],
                           );
                         }
                         if (working && index == _messages.length) {
-                          return const _GemmaThinkingBubble();
+                          return const _KaiweAiThinkingBubble();
                         }
-                        return _AskGemmaFailureBubble(
-                          message: status ?? 'Gemma could not finish.',
+                        return _AskKaiweAiFailureBubble(
+                          message: status ?? 'Kaiwe AI could not finish.',
                           onRetry: _retryLastInstruction,
                         );
                       },
@@ -317,52 +333,43 @@ class _AskGemmaBarState extends State<AskGemmaBar>
   Future<void> _submit(String value, {bool addUserMessage = true}) async {
     final instruction = value.trim();
     if (instruction.isEmpty || widget.onSubmitted == null) return;
-    _streamTimer?.cancel();
+    if (working) return;
+    final token = _requestToken = InferenceCancellationToken();
     setState(() {
       working = true;
+      _route = null;
       _retryInstruction = null;
-      status = 'You: $instruction\n\nGemma: thinking...';
+      status = 'Kaiwe AI is thinking…';
       if (addUserMessage) {
-        _messages.add(_AskGemmaMessage.user(instruction));
+        _messages.add(_AskKaiweAiMessage.user(instruction));
         _controller.clear();
       }
     });
     _scrollConversationToBottom();
-    final requestInstruction = _instructionWithConversation(instruction);
-    Object? lastError;
-    for (var attempt = 0; attempt <= _gemmaRetryCount; attempt++) {
-      try {
-        final result = await widget.onSubmitted!(requestInstruction);
-        if (!mounted) return;
-        setState(() => _retryInstruction = null);
-        await _streamResponse(instruction, result ?? 'Gemma responded.');
-        return;
-      } catch (error) {
-        lastError = error;
-        if (!mounted) return;
-        if (attempt < _gemmaRetryCount) {
-          setState(() {
-            status = 'You: $instruction\n\nGemma: ${_retryText(attempt + 1)}';
-          });
-          _scrollConversationToBottom();
-          await Future<void>.delayed(const Duration(milliseconds: 350));
-          if (!mounted) return;
-          setState(() {
-            status =
-                'You: $instruction\n\nGemma: trying again (${attempt + 2}/${_gemmaRetryCount + 1})...';
-          });
-          continue;
-        }
+    try {
+      final result = await widget.onSubmitted!(
+        _instructionWithConversation(instruction),
+        token,
+      );
+      if (!mounted) return;
+      setState(() {
+        _route = result.route;
+        status = result.text;
+        _messages.add(_AskKaiweAiMessage.kaiweAi(result.text, result.route));
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _retryInstruction = instruction;
+        status = inferenceErrorMessage(error);
+      });
+    } finally {
+      _requestToken = null;
+      if (mounted) {
+        setState(() => working = false);
+        _scrollConversationToBottom();
       }
     }
-    if (!mounted) return;
-    setState(() {
-      working = false;
-      _retryInstruction = instruction;
-      status =
-          'Gemma tried again $_gemmaRetryCount times but could not finish.\n\n${lastError ?? 'Please try again.'}';
-    });
-    _scrollConversationToBottom();
   }
 
   void _retryLastInstruction() {
@@ -377,7 +384,18 @@ class _AskGemmaBarState extends State<AskGemmaBar>
   }) {
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: maxHeight),
-      child: SingleChildScrollView(child: _statusText(fontSize: fontSize)),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _statusText(fontSize: fontSize),
+            if (_route case final route?) ...[
+              const SizedBox(height: 6),
+              InferenceSourceBadge(route: route),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
@@ -392,14 +410,6 @@ class _AskGemmaBarState extends State<AskGemmaBar>
     );
   }
 
-  String _retryText(int retryNumber) {
-    return switch (retryNumber) {
-      1 => 'I hit a snag. Trying again...',
-      2 => 'Still working on it. Trying again...',
-      _ => 'One more try...',
-    };
-  }
-
   String _instructionWithConversation(String instruction) {
     final priorMessages =
         _messages.isNotEmpty &&
@@ -412,48 +422,13 @@ class _AskGemmaBarState extends State<AskGemmaBar>
     final transcript = recent
         .map(
           (message) =>
-              '${message.role == 'user' ? 'Student' : 'Gemma'}: ${message.text}',
+              '${message.role == 'user' ? 'Student' : 'Kaiwe AI'}: ${message.text}',
         )
         .join('\n\n');
     return 'Continue this tutoring conversation. Use the earlier turns to '
         'answer the student\'s latest message without repeating what was '
         'already explained.\n\nConversation so far:\n$transcript\n\n'
         'Latest student message:\n$instruction';
-  }
-
-  Future<void> _streamResponse(String instruction, String response) {
-    final completer = Completer<void>();
-    final prefix = 'You: $instruction\n\nGemma: ';
-    final messageIndex = _messages.length;
-    var visibleCharacters = 0;
-
-    setState(() {
-      status = prefix;
-      _messages.add(const _AskGemmaMessage.gemma(''));
-    });
-    _scrollConversationToBottom();
-    _streamTimer = Timer.periodic(const Duration(milliseconds: 9), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        if (!completer.isCompleted) completer.complete();
-        return;
-      }
-      visibleCharacters = (visibleCharacters + 3).clamp(0, response.length);
-      final visible = response.substring(0, visibleCharacters);
-      setState(() {
-        status = prefix + visible;
-        _messages[messageIndex] = _AskGemmaMessage.gemma(visible);
-      });
-      _scrollConversationToBottom();
-      if (visibleCharacters >= response.length) {
-        timer.cancel();
-        _streamTimer = null;
-        setState(() => working = false);
-        if (!completer.isCompleted) completer.complete();
-      }
-    });
-
-    return completer.future;
   }
 
   void _scrollConversationToBottom() {
@@ -468,21 +443,27 @@ class _AskGemmaBarState extends State<AskGemmaBar>
   }
 }
 
-class _AskGemmaMessage {
-  const _AskGemmaMessage._({required this.role, required this.text});
+class _AskKaiweAiMessage {
+  const _AskKaiweAiMessage._({
+    required this.role,
+    required this.text,
+    this.route,
+  });
 
-  const _AskGemmaMessage.user(String text) : this._(role: 'user', text: text);
+  const _AskKaiweAiMessage.user(String text) : this._(role: 'user', text: text);
 
-  const _AskGemmaMessage.gemma(String text) : this._(role: 'gemma', text: text);
+  const _AskKaiweAiMessage.kaiweAi(String text, InferenceRoute route)
+    : this._(role: 'assistant', text: text, route: route);
 
   final String role;
   final String text;
+  final InferenceRoute? route;
 }
 
-class _AskGemmaMessageBubble extends StatelessWidget {
-  const _AskGemmaMessageBubble({required this.message, super.key});
+class _AskKaiweAiMessageBubble extends StatelessWidget {
+  const _AskKaiweAiMessageBubble({required this.message, super.key});
 
-  final _AskGemmaMessage message;
+  final _AskKaiweAiMessage message;
 
   @override
   Widget build(BuildContext context) {
@@ -511,21 +492,33 @@ class _AskGemmaMessageBubble extends StatelessWidget {
                   height: 1.45,
                 ),
               )
-            : GptMarkdown(
-                message.text,
-                style: const TextStyle(
-                  color: KaiweColors.ink,
-                  fontSize: 14,
-                  height: 1.45,
-                ),
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  GptMarkdown(
+                    message.text,
+                    style: const TextStyle(
+                      color: KaiweColors.ink,
+                      fontSize: 14,
+                      height: 1.45,
+                    ),
+                  ),
+                  if (message.route case final route?) ...[
+                    const SizedBox(height: 6),
+                    InferenceSourceBadge(route: route),
+                  ],
+                ],
               ),
       ),
     );
   }
 }
 
-class _AskGemmaFailureBubble extends StatelessWidget {
-  const _AskGemmaFailureBubble({required this.message, required this.onRetry});
+class _AskKaiweAiFailureBubble extends StatelessWidget {
+  const _AskKaiweAiFailureBubble({
+    required this.message,
+    required this.onRetry,
+  });
 
   final String message;
   final VoidCallback onRetry;
@@ -562,8 +555,8 @@ class _AskGemmaFailureBubble extends StatelessWidget {
   }
 }
 
-class GemmaEditPopup extends StatefulWidget {
-  const GemmaEditPopup({
+class KaiweAiEditPopup extends StatefulWidget {
+  const KaiweAiEditPopup({
     required this.target,
     required this.onSubmitted,
     this.onApplyAction,
@@ -573,7 +566,7 @@ class GemmaEditPopup extends StatefulWidget {
     super.key,
   }) : panel = false;
 
-  const GemmaEditPopup.panel({
+  const KaiweAiEditPopup.panel({
     required this.target,
     required this.onSubmitted,
     this.onApplyAction,
@@ -583,18 +576,18 @@ class GemmaEditPopup extends StatefulWidget {
     super.key,
   }) : panel = true;
 
-  final GemmaEditTarget target;
-  final GemmaContextSubmit onSubmitted;
-  final GemmaActionApply? onApplyAction;
+  final KaiweAiEditTarget target;
+  final KaiweAiContextSubmit onSubmitted;
+  final KaiweAiActionApply? onApplyAction;
   final VoidCallback? onClose;
   final String emptyText;
   final bool panel;
 
   @override
-  State<GemmaEditPopup> createState() => _GemmaEditPopupState();
+  State<KaiweAiEditPopup> createState() => _KaiweAiEditPopupState();
 }
 
-class _GemmaEditPopupState extends State<GemmaEditPopup>
+class _KaiweAiEditPopupState extends State<KaiweAiEditPopup>
     with SingleTickerProviderStateMixin {
   late final AnimationController _glowController;
   final _inputController = TextEditingController();
@@ -602,13 +595,14 @@ class _GemmaEditPopupState extends State<GemmaEditPopup>
   final _keyboardFocusNode = FocusNode(skipTraversal: true);
   final _scrollController = ScrollController();
   final _recorder = AudioRecorder();
-  final List<GemmaEditMessage> _messages = [];
+  final List<KaiweAiEditMessage> _messages = [];
   bool _working = false;
+  InferenceCancellationToken? _requestToken;
   bool _recording = false;
   String? _error;
   String? _failedSubmitText;
   String? _failedSubmitAudioPath;
-  GemmaEditAction? _failedAction;
+  KaiweAiEditAction? _failedAction;
 
   @override
   void initState() {
@@ -622,6 +616,7 @@ class _GemmaEditPopupState extends State<GemmaEditPopup>
 
   @override
   void dispose() {
+    _requestToken?.cancel();
     _glowController.dispose();
     _inputController.dispose();
     _inputFocusNode.dispose();
@@ -701,7 +696,7 @@ class _GemmaEditPopupState extends State<GemmaEditPopup>
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SvgPicture.asset(KaiweAssets.gemma, width: 25, height: 25),
+          Icon(Icons.auto_awesome, size: 25, color: KaiweColors.projectPurple),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -721,7 +716,7 @@ class _GemmaEditPopupState extends State<GemmaEditPopup>
                 Text(
                   selected == null || selected.isEmpty
                       ? (widget.target.context ??
-                            'Gemma will use this section as context.')
+                            'Kaiwe AI will use this section as context.')
                       : selected,
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
@@ -765,9 +760,9 @@ class _GemmaEditPopupState extends State<GemmaEditPopup>
       itemCount: _messages.length + (_working ? 1 : 0),
       itemBuilder: (context, index) {
         if (_working && index == _messages.length) {
-          return const _GemmaThinkingBubble();
+          return const _KaiweAiThinkingBubble();
         }
-        return _GemmaMessageBubble(
+        return _KaiweAiMessageBubble(
           message: _messages[index],
           onApplyAction: widget.onApplyAction == null
               ? null
@@ -806,7 +801,7 @@ class _GemmaEditPopupState extends State<GemmaEditPopup>
                 maxLines: 5,
                 textInputAction: TextInputAction.newline,
                 decoration: const InputDecoration(
-                  hintText: 'Tell Gemma what to do...',
+                  hintText: 'Tell Kaiwe AI what to do...',
                   border: InputBorder.none,
                   isDense: true,
                   contentPadding: EdgeInsets.symmetric(vertical: 10),
@@ -872,7 +867,7 @@ class _GemmaEditPopupState extends State<GemmaEditPopup>
     }
     final directory = await getTemporaryDirectory();
     final path =
-        '${directory.path}${Platform.pathSeparator}kaiwe-gemma-${DateTime.now().microsecondsSinceEpoch}.m4a';
+        '${directory.path}${Platform.pathSeparator}kaiwe-kaiweAi-${DateTime.now().microsecondsSinceEpoch}.m4a';
     await _recorder.start(
       const RecordConfig(encoder: AudioEncoder.aacLc),
       path: path,
@@ -901,7 +896,7 @@ class _GemmaEditPopupState extends State<GemmaEditPopup>
       _failedAction = null;
       if (addUserMessage) {
         _messages.add(
-          GemmaEditMessage(
+          KaiweAiEditMessage(
             role: 'user',
             text: audioPath == null ? text : 'Voice note',
             audioPath: audioPath,
@@ -911,56 +906,36 @@ class _GemmaEditPopupState extends State<GemmaEditPopup>
       }
     });
     _scrollToBottom();
-    Object? lastError;
-    for (var attempt = 0; attempt <= _gemmaRetryCount; attempt++) {
-      try {
-        final response = await widget.onSubmitted(text, audioPath);
-        if (!mounted) return;
-        setState(() {
-          _working = false;
-          _failedSubmitText = null;
-          _failedSubmitAudioPath = null;
-          _messages.add(
-            GemmaEditMessage(
-              role: 'gemma',
-              text: response.message,
-              editActions: response.editActions,
-              timestamp: DateTime.now(),
-            ),
-          );
-        });
-        _scrollToBottom();
-        return;
-      } catch (error) {
-        lastError = error;
-        if (!mounted) return;
-        if (attempt < _gemmaRetryCount) {
-          setState(() {
-            _messages.add(
-              GemmaEditMessage(
-                role: 'gemma',
-                text: _retryText(attempt + 1),
-                timestamp: DateTime.now(),
-              ),
-            );
-          });
-          _scrollToBottom();
-          await Future<void>.delayed(const Duration(milliseconds: 350));
-          continue;
-        }
-      }
+    final token = _requestToken = InferenceCancellationToken();
+    try {
+      final response = await widget.onSubmitted(text, audioPath, token);
+      if (!mounted) return;
+      setState(() {
+        _messages.add(
+          KaiweAiEditMessage(
+            role: 'assistant',
+            text: response.message,
+            editActions: response.editActions,
+            route: response.route,
+            timestamp: DateTime.now(),
+          ),
+        );
+      });
+      _scrollToBottom();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _failedSubmitText = text;
+        _failedSubmitAudioPath = audioPath;
+        _error = inferenceErrorMessage(error);
+      });
+    } finally {
+      _requestToken = null;
+      if (mounted) setState(() => _working = false);
     }
-    if (!mounted) return;
-    setState(() {
-      _working = false;
-      _failedSubmitText = text;
-      _failedSubmitAudioPath = audioPath;
-      _error =
-          'Gemma tried again $_gemmaRetryCount times but could not finish. ${lastError ?? 'Please try again.'}';
-    });
   }
 
-  Future<void> _applyAction(GemmaEditAction action) async {
+  Future<void> _applyAction(KaiweAiEditAction action) async {
     final apply = widget.onApplyAction;
     if (apply == null || _working) return;
     setState(() {
@@ -970,51 +945,32 @@ class _GemmaEditPopupState extends State<GemmaEditPopup>
       _failedSubmitAudioPath = null;
       _failedAction = null;
     });
-    Object? lastError;
-    for (var attempt = 0; attempt <= _gemmaRetryCount; attempt++) {
-      try {
-        await apply(action);
-        if (!mounted) return;
-        setState(() {
-          _working = false;
-          _failedAction = null;
-          _messages.add(
-            GemmaEditMessage(
-              role: 'gemma',
-              text:
-                  'Applied: ${action.summary.isEmpty ? 'Gemma edit' : action.summary}',
-              timestamp: DateTime.now(),
-            ),
-          );
-        });
-        _scrollToBottom();
-        return;
-      } catch (error) {
-        lastError = error;
-        if (!mounted) return;
-        if (attempt < _gemmaRetryCount) {
-          setState(() {
-            _messages.add(
-              GemmaEditMessage(
-                role: 'gemma',
-                text: _retryText(attempt + 1),
-                timestamp: DateTime.now(),
-              ),
-            );
-          });
-          _scrollToBottom();
-          await Future<void>.delayed(const Duration(milliseconds: 350));
-          continue;
-        }
-      }
+    try {
+      await apply(action);
+      if (!mounted) return;
+      setState(() {
+        _messages.add(
+          KaiweAiEditMessage(
+            role: 'assistant',
+            text:
+                'Applied: ${action.summary.isEmpty ? 'Kaiwe AI edit' : action.summary}',
+            timestamp: DateTime.now(),
+          ),
+        );
+      });
+      _scrollToBottom();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _failedAction = action;
+        _error = inferenceErrorMessage(
+          error,
+          fallback: 'Could not apply this edit. Try again.',
+        );
+      });
+    } finally {
+      if (mounted) setState(() => _working = false);
     }
-    if (!mounted) return;
-    setState(() {
-      _working = false;
-      _failedAction = action;
-      _error =
-          'Gemma tried again $_gemmaRetryCount times but could not apply the edit. ${lastError ?? 'Please try again.'}';
-    });
   }
 
   Widget _buildErrorMessage() {
@@ -1061,25 +1017,17 @@ class _GemmaEditPopupState extends State<GemmaEditPopup>
       );
     });
   }
-
-  String _retryText(int retryNumber) {
-    return switch (retryNumber) {
-      1 => 'I hit a snag. Trying again...',
-      2 => 'Still working on it. Trying again...',
-      _ => 'One more try...',
-    };
-  }
 }
 
-class _GemmaMessageBubble extends StatelessWidget {
-  const _GemmaMessageBubble({
+class _KaiweAiMessageBubble extends StatelessWidget {
+  const _KaiweAiMessageBubble({
     required this.message,
     this.onApplyAction,
     this.onSelectChoice,
   });
 
-  final GemmaEditMessage message;
-  final GemmaActionApply? onApplyAction;
+  final KaiweAiEditMessage message;
+  final KaiweAiActionApply? onApplyAction;
   final ValueChanged<String>? onSelectChoice;
 
   @override
@@ -1106,10 +1054,14 @@ class _GemmaMessageBubble extends StatelessWidget {
                 height: 1.45,
               ),
             ),
+            if (message.route case final route?) ...[
+              const SizedBox(height: 6),
+              InferenceSourceBadge(route: route),
+            ],
             if (!user && message.editActions.isNotEmpty) ...[
               const SizedBox(height: 10),
               for (final action in message.editActions)
-                _GemmaActionCard(
+                _KaiweAiActionCard(
                   action: action,
                   onApplyAction: onApplyAction,
                   onSelectChoice: onSelectChoice,
@@ -1122,22 +1074,22 @@ class _GemmaMessageBubble extends StatelessWidget {
   }
 }
 
-class _GemmaActionCard extends StatefulWidget {
-  const _GemmaActionCard({
+class _KaiweAiActionCard extends StatefulWidget {
+  const _KaiweAiActionCard({
     required this.action,
     this.onApplyAction,
     this.onSelectChoice,
   });
 
-  final GemmaEditAction action;
-  final GemmaActionApply? onApplyAction;
+  final KaiweAiEditAction action;
+  final KaiweAiActionApply? onApplyAction;
   final ValueChanged<String>? onSelectChoice;
 
   @override
-  State<_GemmaActionCard> createState() => _GemmaActionCardState();
+  State<_KaiweAiActionCard> createState() => _KaiweAiActionCardState();
 }
 
-class _GemmaActionCardState extends State<_GemmaActionCard> {
+class _KaiweAiActionCardState extends State<_KaiweAiActionCard> {
   bool _rejected = false;
 
   @override
@@ -1162,20 +1114,20 @@ class _GemmaActionCardState extends State<_GemmaActionCard> {
         border: Border.all(color: const Color(0xFFE4E5DE)),
       ),
       child: switch (action.type) {
-        GemmaEditActionType.askClarifyingQuestion => _questionCard(action),
-        GemmaEditActionType.proposeEdit => _proposalCard(action),
-        GemmaEditActionType.applyEdit ||
-        GemmaEditActionType.insertAfter ||
-        GemmaEditActionType.appendToSection ||
-        GemmaEditActionType.updateQuiz ||
-        GemmaEditActionType.createQuiz => _confirmationCard(action),
-        GemmaEditActionType.noAction ||
-        GemmaEditActionType.replyToUser => _simpleCard(action),
+        KaiweAiEditActionType.askClarifyingQuestion => _questionCard(action),
+        KaiweAiEditActionType.proposeEdit => _proposalCard(action),
+        KaiweAiEditActionType.applyEdit ||
+        KaiweAiEditActionType.insertAfter ||
+        KaiweAiEditActionType.appendToSection ||
+        KaiweAiEditActionType.updateQuiz ||
+        KaiweAiEditActionType.createQuiz => _confirmationCard(action),
+        KaiweAiEditActionType.noAction ||
+        KaiweAiEditActionType.replyToUser => _simpleCard(action),
       },
     );
   }
 
-  Widget _questionCard(GemmaEditAction action) {
+  Widget _questionCard(KaiweAiEditAction action) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1211,7 +1163,7 @@ class _GemmaActionCardState extends State<_GemmaActionCard> {
     );
   }
 
-  Widget _proposalCard(GemmaEditAction action) {
+  Widget _proposalCard(KaiweAiEditAction action) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1245,7 +1197,7 @@ class _GemmaActionCardState extends State<_GemmaActionCard> {
     );
   }
 
-  Widget _confirmationCard(GemmaEditAction action) {
+  Widget _confirmationCard(KaiweAiEditAction action) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1256,7 +1208,7 @@ class _GemmaActionCardState extends State<_GemmaActionCard> {
     );
   }
 
-  Widget _simpleCard(GemmaEditAction action) {
+  Widget _simpleCard(KaiweAiEditAction action) {
     return Text(action.displayText, style: const TextStyle(fontSize: 13));
   }
 
@@ -1298,14 +1250,14 @@ class _GemmaActionCardState extends State<_GemmaActionCard> {
     );
   }
 
-  String _confirmationTitle(GemmaEditAction action) {
+  String _confirmationTitle(KaiweAiEditAction action) {
     return switch (action.type) {
-      GemmaEditActionType.applyEdit => 'Applied edit',
-      GemmaEditActionType.insertAfter => 'Inserted content',
-      GemmaEditActionType.appendToSection => 'Added to section',
-      GemmaEditActionType.updateQuiz => 'Updated quiz',
-      GemmaEditActionType.createQuiz => 'Created quiz',
-      _ => 'Gemma',
+      KaiweAiEditActionType.applyEdit => 'Applied edit',
+      KaiweAiEditActionType.insertAfter => 'Inserted content',
+      KaiweAiEditActionType.appendToSection => 'Added to section',
+      KaiweAiEditActionType.updateQuiz => 'Updated quiz',
+      KaiweAiEditActionType.createQuiz => 'Created quiz',
+      _ => 'Kaiwe AI',
     };
   }
 }
@@ -1356,8 +1308,8 @@ class _RetryButton extends StatelessWidget {
   }
 }
 
-class _GemmaThinkingBubble extends StatelessWidget {
-  const _GemmaThinkingBubble();
+class _KaiweAiThinkingBubble extends StatelessWidget {
+  const _KaiweAiThinkingBubble();
 
   @override
   Widget build(BuildContext context) {
@@ -1366,7 +1318,7 @@ class _GemmaThinkingBubble extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.only(bottom: 12),
         child: Text(
-          'Gemma is thinking...',
+          'Kaiwe AI is thinking...',
           style: TextStyle(color: KaiweColors.mutedInk, fontSize: 13),
         ),
       ),

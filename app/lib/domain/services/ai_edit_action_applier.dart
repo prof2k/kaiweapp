@@ -144,7 +144,7 @@ class AiEditActionApplier {
       return LearnPatch.insertBlock(
         lessonId: action.lessonId!,
         block: LessonBlock(
-          id: 'gemma-append',
+          id: 'kaiweAi-append',
           type: LessonBlockType.paragraph,
           text: action.value,
         ),

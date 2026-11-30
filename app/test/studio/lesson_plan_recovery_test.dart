@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kaiwe/ai/inference/inference_client.dart';
 import 'package:kaiwe/ai/inference/inference_router.dart';
 import 'package:kaiwe/app/kaiwe_services.dart';
-import 'package:kaiwe/app/model_runtime/model_runtime_settings.dart';
 import 'package:kaiwe/data/repositories/draft_editor_progress_store.dart';
 import 'package:kaiwe/domain/models/learn_package.dart';
 import 'package:kaiwe/domain/sample/sample_fractions_package.dart';
@@ -51,7 +50,7 @@ void main() {
     expect(find.text('Proceed'), findsOneWidget);
   });
 
-  testWidgets('missing Cerebras setup opens a modal without an inline error', (
+  testWidgets('missing Firebase setup opens a modal without an inline error', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1400, 1000));
@@ -68,17 +67,7 @@ void main() {
         completedSteps: const {1},
       ),
     });
-    final services = KaiweServices(
-      modelRuntimeSettingsStore: MemoryModelRuntimeSettingsStore(
-        const ModelRuntimeSettings(
-          provider: ModelProvider.cerebras,
-          allowNonLocalModels: true,
-          cloudProvider: CloudModelProvider.cerebras,
-          studioActiveModelId: KaiweModelIds.cerebrasGemma4,
-        ),
-      ),
-      draftEditorProgressStore: progressStore,
-    );
+    final services = KaiweServices(draftEditorProgressStore: progressStore);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -97,12 +86,12 @@ void main() {
     await tester.tap(generate);
     await _pumpUntil(
       tester,
-      () => find.text('Connect Cerebras').evaluate().isNotEmpty,
+      () => find.text('Generation paused').evaluate().isNotEmpty,
     );
 
-    expect(find.text('Connect Cerebras'), findsOneWidget);
+    expect(find.text('Generation paused'), findsOneWidget);
     expect(find.text('Open Settings'), findsOneWidget);
-    expect(find.textContaining('Save an OpenRouter API key'), findsNothing);
+    expect(find.textContaining('Enable cloud fallback'), findsNothing);
   });
 
   testWidgets('interrupted partial lesson plan remains retryable', (
@@ -149,16 +138,10 @@ void main() {
     await tester.tap(generate);
     await _pumpUntil(
       tester,
-      () => find
-          .text('OpenRouter could not complete this request')
-          .evaluate()
-          .isNotEmpty,
+      () => find.text('Generation paused').evaluate().isNotEmpty,
     );
 
-    expect(
-      find.text('OpenRouter could not complete this request'),
-      findsOneWidget,
-    );
+    expect(find.text('Generation paused'), findsOneWidget);
     expect(
       find.text('The lesson-plan stream was interrupted for this test.'),
       findsOneWidget,
@@ -346,7 +329,7 @@ class _InterruptedLessonPlanClient implements InferenceClient {
   const _InterruptedLessonPlanClient();
 
   @override
-  InferenceRoute get route => InferenceRoute.openRouter;
+  InferenceRoute get route => InferenceRoute.firebaseAI;
 
   @override
   Future<bool> get isAvailable async => true;

@@ -65,7 +65,7 @@ void main() {
             completedBlockIds: const {'quiz-complete'},
             blockCorrectness: const {'quiz-complete': true},
             blockAttemptCounts: const {'quiz-complete': 2},
-            gemmaHelpInteractions: 1,
+            aiHelpInteractions: 1,
             updatedAt: DateTime.utc(2026, 7, 13, 15, 20),
           ),
           'lesson-legacy': PlaygroundLessonProgress(

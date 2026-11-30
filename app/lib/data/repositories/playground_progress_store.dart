@@ -40,7 +40,7 @@ class PlaygroundLessonProgress {
     Iterable<String> waivedBlockIds = const [],
     Map<String, bool> blockCorrectness = const {},
     Map<String, int> blockAttemptCounts = const {},
-    this.gemmaHelpInteractions = 0,
+    this.aiHelpInteractions = 0,
     this.updatedAt,
   }) : completedBlockIds = Set.unmodifiable(completedBlockIds),
        waivedBlockIds = Set.unmodifiable(waivedBlockIds),
@@ -51,7 +51,7 @@ class PlaygroundLessonProgress {
   final Set<String> waivedBlockIds;
   final Map<String, bool> blockCorrectness;
   final Map<String, int> blockAttemptCounts;
-  final int gemmaHelpInteractions;
+  final int aiHelpInteractions;
   final DateTime? updatedAt;
 
   factory PlaygroundLessonProgress.fromJson(Map<String, dynamic> json) {
@@ -79,8 +79,11 @@ class PlaygroundLessonProgress {
       waivedBlockIds: _stringSet(json['waivedBlockIds']),
       blockCorrectness: correctness,
       blockAttemptCounts: attempts,
-      gemmaHelpInteractions:
-          (json['gemmaHelpInteractions'] as num?)?.toInt() ?? 0,
+      aiHelpInteractions:
+          ((json['aiHelpInteractions'] ?? json['gemmaHelpInteractions'])
+                  as num?)
+              ?.toInt() ??
+          0,
       updatedAt: _tryParseDateTime(json['updatedAt']),
     );
   }
@@ -101,7 +104,7 @@ class PlaygroundLessonProgress {
       if (waived.isNotEmpty) 'waivedBlockIds': waived,
       'blockCorrectness': correctness,
       if (attempts.isNotEmpty) 'blockAttemptCounts': attempts,
-      'gemmaHelpInteractions': gemmaHelpInteractions,
+      'aiHelpInteractions': aiHelpInteractions,
       if (updatedAt != null) 'updatedAt': updatedAt!.toUtc().toIso8601String(),
     };
   }
@@ -332,7 +335,7 @@ class SharedPreferencesPlaygroundProgressStore
         lessonProgress[lesson.lessonId] = PlaygroundLessonProgress(
           completedBlockIds: completed,
           blockCorrectness: correctness,
-          gemmaHelpInteractions: helpCount,
+          aiHelpInteractions: helpCount,
         );
       }
     }

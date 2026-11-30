@@ -2,12 +2,17 @@ import 'dart:async';
 
 enum InferenceRoute {
   appleFoundationModels,
-  liteRtLmLocal,
-  openRouter,
-  cerebras,
-  firebaseAI,
-  cactusLocal,
-  ollamaLocal,
+  browserOnDevice,
+  firebaseAI;
+
+  String get label => this == firebaseAI ? 'Cloud' : 'On-device';
+}
+
+class OnDeviceModelStatus {
+  const OnDeviceModelStatus(this.available, this.detail);
+
+  final bool available;
+  final String detail;
 }
 
 class InferenceUnavailableException implements Exception {
@@ -56,8 +61,7 @@ class InferenceRequest {
     this.audioAssetPath,
     this.attachments = const [],
     this.expectedSchema,
-    this.tools = const [],
-    this.toolChoice,
+    this.validateStructured,
     this.purpose,
     this.maxOutputTokens,
     this.cancellationToken,
@@ -70,14 +74,12 @@ class InferenceRequest {
   final String? audioAssetPath;
   final List<InferenceAttachment> attachments;
   final Map<String, Object?>? expectedSchema;
-  final List<InferenceTool> tools;
-  final String? toolChoice;
+  final bool Function(Map<String, Object?>)? validateStructured;
   final String? purpose;
   final int? maxOutputTokens;
   final InferenceCancellationToken? cancellationToken;
 
   bool get expectsJson => expectedSchema != null;
-  bool get expectsTools => tools.isNotEmpty;
 
   InferenceRequest withCancellationToken(InferenceCancellationToken token) {
     return InferenceRequest(
@@ -88,48 +90,12 @@ class InferenceRequest {
       audioAssetPath: audioAssetPath,
       attachments: attachments,
       expectedSchema: expectedSchema,
-      tools: tools,
-      toolChoice: toolChoice,
+      validateStructured: validateStructured,
       purpose: purpose,
       maxOutputTokens: maxOutputTokens,
       cancellationToken: token,
     );
   }
-}
-
-class InferenceTool {
-  const InferenceTool({
-    required this.name,
-    required this.description,
-    required this.parameters,
-  });
-
-  final String name;
-  final String description;
-  final Map<String, Object?> parameters;
-
-  Map<String, Object?> toJson() {
-    return {
-      'type': 'function',
-      'function': {
-        'name': name,
-        'description': description,
-        'parameters': parameters,
-      },
-    };
-  }
-}
-
-class InferenceToolCall {
-  const InferenceToolCall({
-    required this.name,
-    required this.arguments,
-    this.id,
-  });
-
-  final String? id;
-  final String name;
-  final Map<String, Object?> arguments;
 }
 
 class InferenceAttachment {
@@ -152,15 +118,11 @@ class InferenceResponse {
     required this.route,
     required this.text,
     this.structured = const {},
-    this.toolCalls = const [],
-    this.metadata = const {},
   });
 
   final InferenceRoute route;
   final String text;
   final Map<String, Object?> structured;
-  final List<InferenceToolCall> toolCalls;
-  final Map<String, Object?> metadata;
 }
 
 class InferenceStreamChunk {
@@ -188,3 +150,27 @@ abstract class InferenceClient {
 
   Stream<InferenceStreamChunk> completeStream(InferenceRequest request);
 }
+
+Future<T> awaitInference<T>(
+  Future<T> pending,
+  InferenceCancellationToken? cancellation,
+  Duration timeout,
+) async {
+  final response =
+      await (cancellation == null
+              ? pending
+              : Future.any([
+                  pending,
+                  cancellation.whenCancelled.then<T>((_) {
+                    throw InferenceCancelledException(cancellation.reason);
+                  }),
+                ]))
+          .timeout(timeout);
+  cancellation?.throwIfCancelled();
+  return response;
+}
+
+String inferenceErrorMessage(
+  Object error, {
+  String fallback = 'Kaiwe AI could not finish this request. Try again.',
+}) => error is InferenceUnavailableException ? error.message : fallback;

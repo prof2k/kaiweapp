@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kaiwe/domain/models/ai_edit_action.dart';
-import 'package:kaiwe/domain/models/gemma_edit.dart';
+import 'package:kaiwe/domain/models/ai_edit.dart';
 import 'package:kaiwe/domain/models/lesson_block.dart';
 import 'package:kaiwe/domain/sample/sample_fractions_package.dart';
 import 'package:kaiwe/domain/services/ai_edit_action_applier.dart';
@@ -84,95 +84,99 @@ void main() {
     expect(target.question!.hint, 'Think about equal parts.');
   });
 
-  test('Gemma quiz update replaces answers and survives .learn round trip', () {
-    const applier = AiEditActionApplier();
-    const bundleCodec = LearnBundleCodec();
-    final package = LearnDocument.fromPackage(
-      buildSampleFractionsPackage(),
-    ).package;
-    final originalBlock = package.course.lessons
-        .expand((lesson) => lesson.blocks)
-        .firstWhere(
-          (block) => block.question?.question == 'What is a fraction?',
-        );
-    final originalQuestion = originalBlock.question!;
-    final oldAnswer = originalQuestion.options[originalQuestion.correctIndex];
-    const firstNewAnswer = 'A number that names equal shares of a whole';
-    const secondNewAnswer = 'A ratio written with a numerator and denominator';
-    final options = [
-      firstNewAnswer,
-      oldAnswer,
-      secondNewAnswer,
-      'A label for any complete object',
-    ];
-    final action = GemmaEditAction(
-      type: GemmaEditActionType.updateQuiz,
-      quizId: originalBlock.id,
-      questionText: 'Which descriptions correctly define a fraction?',
-      quizType: 'multiple_choice',
-      options: options,
-      answer: '$firstNewAnswer; $secondNewAnswer',
-      hint: 'Look for equal parts and fraction notation.',
-      explanation: 'Both descriptions capture valid fraction meanings.',
-      summary: 'Updated the fraction check.',
-    ).toAiEditAction();
+  test(
+    'Kaiwe AI quiz update replaces answers and survives .learn round trip',
+    () {
+      const applier = AiEditActionApplier();
+      const bundleCodec = LearnBundleCodec();
+      final package = LearnDocument.fromPackage(
+        buildSampleFractionsPackage(),
+      ).package;
+      final originalBlock = package.course.lessons
+          .expand((lesson) => lesson.blocks)
+          .firstWhere(
+            (block) => block.question?.question == 'What is a fraction?',
+          );
+      final originalQuestion = originalBlock.question!;
+      final oldAnswer = originalQuestion.options[originalQuestion.correctIndex];
+      const firstNewAnswer = 'A number that names equal shares of a whole';
+      const secondNewAnswer =
+          'A ratio written with a numerator and denominator';
+      final options = [
+        firstNewAnswer,
+        oldAnswer,
+        secondNewAnswer,
+        'A label for any complete object',
+      ];
+      final action = KaiweAiEditAction(
+        type: KaiweAiEditActionType.updateQuiz,
+        quizId: originalBlock.id,
+        questionText: 'Which descriptions correctly define a fraction?',
+        quizType: 'multiple_choice',
+        options: options,
+        answer: '$firstNewAnswer; $secondNewAnswer',
+        hint: 'Look for equal parts and fraction notation.',
+        explanation: 'Both descriptions capture valid fraction meanings.',
+        summary: 'Updated the fraction check.',
+      ).toAiEditAction();
 
-    final updated = applier.apply(package, action!);
-    final question = updated.course.lessons
-        .expand((lesson) => lesson.blocks)
-        .firstWhere((block) => block.id == originalBlock.id)
-        .question!;
+      final updated = applier.apply(package, action!);
+      final question = updated.course.lessons
+          .expand((lesson) => lesson.blocks)
+          .firstWhere((block) => block.id == originalBlock.id)
+          .question!;
 
-    bool answersPass(QuestionBlock candidate, Iterable<String> answers) {
-      final selectedIndexes = answers
-          .map(candidate.options.indexOf)
-          .where((index) => index >= 0)
-          .toSet();
-      final correctIndexes = candidate.correctIndexes.isEmpty
-          ? {candidate.correctIndex}
-          : candidate.correctIndexes.toSet();
-      return selectedIndexes.length == correctIndexes.length &&
-          selectedIndexes.containsAll(correctIndexes);
-    }
+      bool answersPass(QuestionBlock candidate, Iterable<String> answers) {
+        final selectedIndexes = answers
+            .map(candidate.options.indexOf)
+            .where((index) => index >= 0)
+            .toSet();
+        final correctIndexes = candidate.correctIndexes.isEmpty
+            ? {candidate.correctIndex}
+            : candidate.correctIndexes.toSet();
+        return selectedIndexes.length == correctIndexes.length &&
+            selectedIndexes.containsAll(correctIndexes);
+      }
 
-    expect(question.questionType, 'multipleChoice');
-    expect(question.options, options);
-    expect(question.correctIndex, 0);
-    expect(question.correctIndexes, [0, 2]);
-    expect(answersPass(question, [firstNewAnswer, secondNewAnswer]), isTrue);
-    expect(answersPass(question, [oldAnswer]), isFalse);
-    expect(question.hint, 'Look for equal parts and fraction notation.');
-    expect(question.explanations, {
-      0: 'Both descriptions capture valid fraction meanings.',
-      2: 'Both descriptions capture valid fraction meanings.',
-    });
-    expect(question.optionIds.take(3), originalQuestion.optionIds);
-    expect(question.optionIds, hasLength(options.length));
-    expect(question.optionIds.toSet(), hasLength(options.length));
-    expect(question.optionIds.last, matches(RegExp(r'^o-[A-Za-z0-9]{2,}$')));
+      expect(question.questionType, 'multipleChoice');
+      expect(question.options, options);
+      expect(question.correctIndex, 0);
+      expect(question.correctIndexes, [0, 2]);
+      expect(answersPass(question, [firstNewAnswer, secondNewAnswer]), isTrue);
+      expect(answersPass(question, [oldAnswer]), isFalse);
+      expect(question.hint, 'Look for equal parts and fraction notation.');
+      expect(question.explanations, {
+        0: 'Both descriptions capture valid fraction meanings.',
+        2: 'Both descriptions capture valid fraction meanings.',
+      });
+      expect(question.optionIds.take(3), originalQuestion.optionIds);
+      expect(question.optionIds, hasLength(options.length));
+      expect(question.optionIds.toSet(), hasLength(options.length));
+      expect(question.optionIds.last, matches(RegExp(r'^o-[A-Za-z0-9]{2,}$')));
 
-    final decoded = bundleCodec.decode(bundleCodec.encode(updated));
-    final decodedQuestion = decoded.course.lessons
-        .expand((lesson) => lesson.blocks)
-        .firstWhere(
-          (block) =>
-              block.question?.question ==
-              'Which descriptions correctly define a fraction?',
-        )
-        .question!;
-    expect(decodedQuestion.questionType, question.questionType);
-    expect(decodedQuestion.options, question.options);
-    expect(decodedQuestion.optionIds, question.optionIds);
-    expect(decodedQuestion.correctIndex, question.correctIndex);
-    expect(decodedQuestion.correctIndexes, question.correctIndexes);
-    expect(decodedQuestion.hint, question.hint);
-    expect(decodedQuestion.explanations, question.explanations);
-    expect(
-      answersPass(decodedQuestion, [firstNewAnswer, secondNewAnswer]),
-      isTrue,
-    );
-    expect(answersPass(decodedQuestion, [oldAnswer]), isFalse);
-  });
+      final decoded = bundleCodec.decode(bundleCodec.encode(updated));
+      final decodedQuestion = decoded.course.lessons
+          .expand((lesson) => lesson.blocks)
+          .firstWhere(
+            (block) =>
+                block.question?.question ==
+                'Which descriptions correctly define a fraction?',
+          )
+          .question!;
+      expect(decodedQuestion.questionType, question.questionType);
+      expect(decodedQuestion.options, question.options);
+      expect(decodedQuestion.optionIds, question.optionIds);
+      expect(decodedQuestion.correctIndex, question.correctIndex);
+      expect(decodedQuestion.correctIndexes, question.correctIndexes);
+      expect(decodedQuestion.hint, question.hint);
+      expect(decodedQuestion.explanations, question.explanations);
+      expect(
+        answersPass(decodedQuestion, [firstNewAnswer, secondNewAnswer]),
+        isTrue,
+      );
+      expect(answersPass(decodedQuestion, [oldAnswer]), isFalse);
+    },
+  );
 
   test('AiEditActionApplier moves a content block by stable id', () {
     const applier = AiEditActionApplier();
@@ -275,13 +279,13 @@ void main() {
     expect(updated.course.toJson(), package.course.toJson());
   });
 
-  test('Gemma apply edit action maps into scoped block replacement', () {
+  test('Kaiwe AI apply edit action maps into scoped block replacement', () {
     const applier = AiEditActionApplier();
     final package = buildSampleFractionsPackage();
-    final action = const GemmaEditAction(
-      type: GemmaEditActionType.applyEdit,
+    final action = const KaiweAiEditAction(
+      type: KaiweAiEditActionType.applyEdit,
       targetId: 'fraction-highlight',
-      targetType: GemmaEditTargetType.block,
+      targetType: KaiweAiEditTargetType.block,
       replacementText: 'A fraction names equal parts of one whole.',
       summary: 'Rewrote highlight',
     ).toAiEditAction();
@@ -296,11 +300,11 @@ void main() {
     );
   });
 
-  test('Gemma create quiz action maps into section insert', () {
+  test('Kaiwe AI create quiz action maps into section insert', () {
     const applier = AiEditActionApplier();
     final package = buildSampleFractionsPackage();
-    final action = const GemmaEditAction(
-      type: GemmaEditActionType.createQuiz,
+    final action = const KaiweAiEditAction(
+      type: KaiweAiEditActionType.createQuiz,
       lessonId: 'lesson-2',
       questionText: 'Which sentence best explains a fraction?',
       options: ['Equal parts of a whole', 'Any number', 'A whole class'],

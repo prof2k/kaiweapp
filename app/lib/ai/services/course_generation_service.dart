@@ -10,7 +10,6 @@ import '../../domain/services/learn_document.dart';
 import '../../domain/services/learn_validator.dart';
 import '../../shared/course_icons/course_icon_selector.dart';
 import '../../shared/kaiwe_identifiers.dart';
-import '../debug/generation_debug_log.dart';
 import '../inference/inference_client.dart';
 import '../inference/inference_router.dart';
 import '../prompts/prompt_templates.dart';
@@ -111,31 +110,6 @@ void _addUniqueString(List<String> values, String value) {
         existing.toLowerCase().replaceAll(RegExp(r'\s+'), ' ') == normalized,
   );
   if (!exists) values.add(trimmed);
-}
-
-Object _generatedJsonShape(Object? value, {int depth = 0}) {
-  if (depth >= 4) return value.runtimeType.toString();
-  if (value is Map) {
-    return {
-      for (final entry in value.entries)
-        entry.key.toString(): _generatedJsonShape(
-          entry.value,
-          depth: depth + 1,
-        ),
-    };
-  }
-  if (value is List) {
-    return {
-      'length': value.length,
-      if (value.isNotEmpty)
-        'items': [
-          for (final item in value.take(3))
-            _generatedJsonShape(item, depth: depth + 1),
-        ],
-    };
-  }
-  if (value is String) return 'String(${value.length})';
-  return value.runtimeType.toString();
 }
 
 class CourseLessonPlan {
@@ -674,11 +648,13 @@ class CourseLessonPlanStreamUpdate {
     required this.rawText,
     this.lessonPlan,
     this.done = false,
+    this.route,
   });
 
   final String rawText;
   final CourseLessonPlan? lessonPlan;
   final bool done;
+  final InferenceRoute? route;
 }
 
 enum SubmoduleGenerationStage {
@@ -699,6 +675,7 @@ class SubmoduleGenerationStreamUpdate {
     required this.generatedItemCount,
     this.lesson,
     this.done = false,
+    this.route,
   });
 
   final String rawText;
@@ -707,6 +684,7 @@ class SubmoduleGenerationStreamUpdate {
   final int generatedItemCount;
   final LessonDraft? lesson;
   final bool done;
+  final InferenceRoute? route;
 }
 
 class SubmoduleGenerationPolicy {
@@ -775,7 +753,7 @@ class CourseGenerationService {
               'Kaiwe stopped the inference request after ${requestTimeout.inSeconds} seconds.',
             );
             throw TimeoutException(
-              'Gemma did not finish before Kaiwe\'s generation timeout.',
+              'Kaiwe AI did not finish before Kaiwe\'s generation timeout.',
               requestTimeout,
             );
           },
@@ -794,7 +772,7 @@ class CourseGenerationService {
             );
             sink.addError(
               TimeoutException(
-                'Gemma stopped responding before Kaiwe\'s generation timeout.',
+                'Kaiwe AI stopped responding before Kaiwe\'s generation timeout.',
                 requestTimeout,
               ),
             );
@@ -880,17 +858,7 @@ class CourseGenerationService {
         grade: grade,
         curriculum: curriculum,
       );
-    } on CourseGenerationException catch (error, stackTrace) {
-      GenerationDebugLog.error(
-        '[Parser]',
-        'lesson plan response needs repair',
-        error,
-        stackTrace,
-        {
-          'structuredShape': _generatedJsonShape(response.structured),
-          'rawLength': response.text.length,
-        },
-      );
+    } on CourseGenerationException catch (error) {
       return _repairLessonPlanResponse(
         rawText: response.text,
         structured: response.structured,
@@ -920,24 +888,12 @@ class CourseGenerationService {
       curriculum: curriculum,
       sourceMaterial: sourceMaterial,
     );
-    GenerationDebugLog.generation('lesson plan stream start', {
-      'phase': 'lessonPlan',
-      'title': title,
-      'subject': subject,
-      'grade': grade,
-      'curriculum': curriculum,
-      'sourceLength': sourceMaterial.length,
-      'attachments': sourceAttachments.length,
-      'prompt': 'generateLessonPlan',
-      'promptLength': prompt.length,
-      'streaming': true,
-    });
     CourseLessonPlan? parsedPlan;
     CourseLessonPlan? validatedFinalPlan;
     CourseGenerationException? terminalParseFailure;
     var latestRawText = '';
     Map<String, Object?> latestStructured = const {};
-    var chunkCount = 0;
+    InferenceRoute? route;
     await for (final chunk in _streamWithTimeout(
       InferenceRequest(
         systemPrompt: PromptTemplates.generateLessonPlan,
@@ -948,30 +904,11 @@ class CourseGenerationService {
         maxOutputTokens: _lessonPlanMaxOutputTokens,
       ),
     )) {
-      chunkCount++;
       latestRawText = chunk.accumulatedText;
+      route = chunk.route;
       final structured = chunk.structured;
       if (structured.isNotEmpty) latestStructured = structured;
-      final shouldLogStreamEvent = GenerationDebugLog.shouldSampleStreamEvent(
-        chunkCount,
-        terminal: chunk.done,
-        structured: structured.isNotEmpty,
-      );
-      if (shouldLogStreamEvent) {
-        GenerationDebugLog.generation('lesson plan stream chunk', {
-          'chunk': chunkCount,
-          'route': chunk.route.name,
-          'deltaLength': chunk.textDelta.length,
-          'totalLength': latestRawText.length,
-          'hasStructured': structured.isNotEmpty,
-          'done': chunk.done,
-        });
-      }
       if (structured.isNotEmpty) {
-        final structuredShape = _generatedJsonShape(structured);
-        GenerationDebugLog.parser('lesson plan structured payload', {
-          'shape': structuredShape,
-        });
         try {
           final planJson = _lessonPlanJson(
             structured,
@@ -985,25 +922,12 @@ class CourseGenerationService {
           parsedPlan = plan;
           validatedFinalPlan = plan;
           terminalParseFailure = null;
-          GenerationDebugLog.parser('lesson plan structured parse success', {
-            'rawLength': latestRawText.length,
-            'submodules': plan.submodules.length,
-            'objectives': plan.objectives.length,
-            'goals': plan.goals.length,
-          });
-        } catch (error, stackTrace) {
+        } catch (error) {
           terminalParseFailure = error is CourseGenerationException
               ? error
               : CourseGenerationException(
-                  'Gemma did not return valid lesson plan JSON: $error',
+                  'Kaiwe AI did not return a usable lesson plan.',
                 );
-          GenerationDebugLog.error(
-            '[Parser]',
-            'lesson plan structured parse failed',
-            error,
-            stackTrace,
-            {'rawLength': latestRawText.length, 'shape': structuredShape},
-          );
         }
       } else {
         try {
@@ -1014,25 +938,13 @@ class CourseGenerationService {
             grade: grade,
             curriculum: curriculum,
           );
-          if (shouldLogStreamEvent || partial != null) {
-            GenerationDebugLog.parser('lesson plan partial parse attempted', {
-              'rawLength': latestRawText.length,
-              'success': partial != null,
-              'submodules': partial?.submodules.length,
-            });
-          }
           if (partial != null) parsedPlan = partial;
-        } catch (error, stackTrace) {
-          GenerationDebugLog.error(
-            '[Parser]',
-            'lesson plan partial parse failed',
-            error,
-            stackTrace,
-            {'rawLength': latestRawText.length},
-          );
+        } catch (_) {
+          // Wait for the complete response if the preview cannot be parsed.
         }
       }
       yield CourseLessonPlanStreamUpdate(
+        route: route,
         rawText: latestRawText,
         lessonPlan: parsedPlan,
         done:
@@ -1043,20 +955,11 @@ class CourseGenerationService {
     }
 
     if (validatedFinalPlan == null || terminalParseFailure != null) {
-      final rawPreview = _rawResponsePreview(latestRawText);
       final initialFailure =
           terminalParseFailure ??
-          CourseGenerationException(
-            rawPreview.isEmpty
-                ? 'Gemma did not return valid lesson plan JSON.'
-                : 'Gemma did not return valid lesson plan JSON. Raw response preview: $rawPreview',
+          const CourseGenerationException(
+            'Kaiwe AI did not return a usable lesson plan.',
           );
-      GenerationDebugLog.parser('lesson plan final response needs repair', {
-        'rawLength': latestRawText.length,
-        'chunkCount': chunkCount,
-        'submodules': parsedPlan?.submodules.length,
-        'preview': rawPreview,
-      });
       validatedFinalPlan = await _repairLessonPlanResponse(
         rawText: latestRawText,
         structured: latestStructured,
@@ -1070,16 +973,12 @@ class CourseGenerationService {
       );
       parsedPlan = validatedFinalPlan;
       yield CourseLessonPlanStreamUpdate(
+        route: route,
         rawText: latestRawText,
         lessonPlan: validatedFinalPlan,
         done: true,
       );
     }
-    GenerationDebugLog.generation('lesson plan stream end', {
-      'chunks': chunkCount,
-      'rawLength': latestRawText.length,
-      'submodules': validatedFinalPlan.submodules.length,
-    });
   }
 
   CourseLessonPlan _lessonPlanFromResponse(
@@ -1124,11 +1023,6 @@ class CourseGenerationService {
       sourceMaterial: sourceMaterial,
       candidate: candidate,
     );
-    GenerationDebugLog.generation('lesson plan repair start', {
-      'candidateLength': candidate.length,
-      'promptLength': prompt.length,
-      'attachments': sourceAttachments.length,
-    });
     final response = await _completeWithTimeout(
       InferenceRequest(
         systemPrompt: PromptTemplates.repairLessonPlan,
@@ -1147,23 +1041,8 @@ class CourseGenerationService {
         grade: grade,
         curriculum: curriculum,
       );
-      GenerationDebugLog.generation('lesson plan repair success', {
-        'responseLength': response.text.length,
-        'submodules': plan.submodules.length,
-        'objectives': plan.objectives.length,
-      });
       return plan;
-    } on CourseGenerationException catch (repairFailure, stackTrace) {
-      GenerationDebugLog.error(
-        '[Parser]',
-        'lesson plan repair failed',
-        repairFailure,
-        stackTrace,
-        {
-          'structuredShape': _generatedJsonShape(response.structured),
-          'rawLength': response.text.length,
-        },
-      );
+    } on CourseGenerationException catch (repairFailure) {
       throw CourseGenerationException(
         '${initialFailure.message} Repair attempt also failed: ${repairFailure.message}',
       );
@@ -1174,150 +1053,76 @@ class CourseGenerationService {
     required String lessonPlanJson,
     required Map<String, dynamic> submoduleJson,
   }) async {
-    final title = submoduleJson['title'] as String? ?? 'Untitled submodule';
-    final id = submoduleJson['id'] as String? ?? 'unknown-submodule';
     final prompt = _submodulePrompt(
       lessonPlanJson: lessonPlanJson,
       submoduleJson: submoduleJson,
     );
-    GenerationDebugLog.submodule('request start', {
-      'id': id,
-      'title': title,
-      'prompt': 'generateSubmodule',
-      'promptLength': prompt.length,
-      'lessonPlanJsonLength': lessonPlanJson.length,
-      'streaming': false,
-    });
-    final startedAt = DateTime.now();
+    final response = await _completeWithTimeout(_submoduleRequest(prompt));
+    LessonDraft lesson;
     try {
-      final response = await _completeWithTimeout(_submoduleRequest(prompt));
-      GenerationDebugLog.submodule('response received', {
-        'id': id,
-        'title': title,
-        'route': response.route.name,
-        'responseLength': response.text.length,
-        'structuredKeys': response.structured.keys.join(','),
-        'elapsedMs': DateTime.now().difference(startedAt).inMilliseconds,
-      });
-      LessonDraft lesson;
-      try {
-        final structured = _requireStructured(response, 'submodule');
-        lesson = _lessonFromSubmoduleStructured(structured);
-      } on CourseGenerationException catch (initialFailure) {
-        lesson = await _repairSubmoduleResponse(
-          candidateText: response.text,
-          initialFailure: initialFailure,
-          lessonPlanJson: lessonPlanJson,
-          submoduleJson: submoduleJson,
-        );
-      }
-      GenerationDebugLog.parser('submodule parse success', {
-        'id': id,
-        'title': title,
-        'lessonId': lesson.id,
-        'blockCount': lesson.blocks.length,
-      });
-      return lesson;
-    } catch (error, stackTrace) {
-      GenerationDebugLog.error(
-        '[Submodule]',
-        'generation failed',
-        error,
-        stackTrace,
-        {
-          'id': id,
-          'title': title,
-          'elapsedMs': DateTime.now().difference(startedAt).inMilliseconds,
-        },
+      final structured = _requireStructured(response, 'submodule');
+      lesson = _lessonFromSubmoduleStructured(structured);
+    } on CourseGenerationException catch (initialFailure) {
+      lesson = await _repairSubmoduleResponse(
+        candidateText: response.text,
+        initialFailure: initialFailure,
+        lessonPlanJson: lessonPlanJson,
+        submoduleJson: submoduleJson,
       );
-      rethrow;
     }
+    return lesson;
   }
 
   Stream<SubmoduleGenerationStreamUpdate> streamSubmodule({
     required String lessonPlanJson,
     required Map<String, dynamic> submoduleJson,
   }) async* {
-    final title = submoduleJson['title'] as String? ?? 'Untitled submodule';
-    final id = submoduleJson['id'] as String? ?? 'unknown-submodule';
     final prompt = _submodulePrompt(
       lessonPlanJson: lessonPlanJson,
       submoduleJson: submoduleJson,
     );
-    final startedAt = DateTime.now();
-    GenerationDebugLog.submodule('stream request start', {
-      'id': id,
-      'title': title,
-      'prompt': 'generateSubmodule',
-      'promptLength': prompt.length,
-      'lessonPlanJsonLength': lessonPlanJson.length,
-      'streaming': true,
-    });
 
     LessonDraft? parsedLesson;
+    InferenceRoute? route;
     var latestRawText = '';
-    var chunkCount = 0;
-    try {
-      await for (final chunk in _streamWithTimeout(_submoduleRequest(prompt))) {
-        chunkCount++;
-        latestRawText = chunk.accumulatedText;
-        if (chunk.structured.isNotEmpty) {
-          parsedLesson = _lessonFromSubmoduleStructured(chunk.structured);
-        }
-        final previewText = _submodulePreviewText(latestRawText);
-        yield SubmoduleGenerationStreamUpdate(
-          rawText: latestRawText,
-          previewText: previewText,
-          stage: _submoduleStage(latestRawText, previewText, parsedLesson),
-          generatedItemCount: _submoduleItemCount(latestRawText),
-          lesson: parsedLesson,
-          done: chunk.done && parsedLesson != null,
-        );
+    await for (final chunk in _streamWithTimeout(_submoduleRequest(prompt))) {
+      latestRawText = chunk.accumulatedText;
+      route = chunk.route;
+      if (chunk.structured.isNotEmpty) {
+        parsedLesson = _lessonFromSubmoduleStructured(chunk.structured);
       }
-
-      if (parsedLesson == null) {
-        final initialFailure = CourseGenerationException(
-          'Gemma did not return valid submodule JSON. '
-          'Raw response preview: ${_rawResponsePreview(latestRawText)}',
-        );
-        parsedLesson = await _repairSubmoduleResponse(
-          candidateText: latestRawText,
-          initialFailure: initialFailure,
-          lessonPlanJson: lessonPlanJson,
-          submoduleJson: submoduleJson,
-        );
-        final previewText = _submodulePreviewText(latestRawText);
-        yield SubmoduleGenerationStreamUpdate(
-          rawText: latestRawText,
-          previewText: previewText,
-          stage: SubmoduleGenerationStage.complete,
-          generatedItemCount: parsedLesson.blocks.length,
-          lesson: parsedLesson,
-          done: true,
-        );
-      }
-      GenerationDebugLog.submodule('stream response end', {
-        'id': id,
-        'title': title,
-        'chunks': chunkCount,
-        'responseLength': latestRawText.length,
-        'blockCount': parsedLesson.blocks.length,
-        'elapsedMs': DateTime.now().difference(startedAt).inMilliseconds,
-      });
-    } catch (error, stackTrace) {
-      GenerationDebugLog.error(
-        '[Submodule]',
-        'stream generation failed',
-        error,
-        stackTrace,
-        {
-          'id': id,
-          'title': title,
-          'chunks': chunkCount,
-          'elapsedMs': DateTime.now().difference(startedAt).inMilliseconds,
-        },
+      final previewText = _submodulePreviewText(latestRawText);
+      yield SubmoduleGenerationStreamUpdate(
+        route: route,
+        rawText: latestRawText,
+        previewText: previewText,
+        stage: _submoduleStage(latestRawText, previewText, parsedLesson),
+        generatedItemCount: _submoduleItemCount(latestRawText),
+        lesson: parsedLesson,
+        done: chunk.done && parsedLesson != null,
       );
-      rethrow;
+    }
+
+    if (parsedLesson == null) {
+      const initialFailure = CourseGenerationException(
+        'Kaiwe AI did not return a usable module.',
+      );
+      parsedLesson = await _repairSubmoduleResponse(
+        candidateText: latestRawText,
+        initialFailure: initialFailure,
+        lessonPlanJson: lessonPlanJson,
+        submoduleJson: submoduleJson,
+      );
+      final previewText = _submodulePreviewText(latestRawText);
+      yield SubmoduleGenerationStreamUpdate(
+        route: route,
+        rawText: latestRawText,
+        previewText: previewText,
+        stage: SubmoduleGenerationStage.complete,
+        generatedItemCount: parsedLesson.blocks.length,
+        lesson: parsedLesson,
+        done: true,
+      );
     }
   }
 
@@ -1325,12 +1130,6 @@ class CourseGenerationService {
     CourseLessonPlan lessonPlan,
   ) async {
     _validateLessonPlan(lessonPlan);
-    GenerationDebugLog.generation('course generation from plan start', {
-      'submodules': lessonPlan.submodules.length,
-      'mode': 'bounded_parallel',
-      'maxConcurrentSubmodules':
-          submoduleGenerationPolicy.maxConcurrentSubmodules,
-    });
     final lessonPlanJson = _jsonEncoder.convert(lessonPlan.json);
     final lessons = List<LessonDraft?>.filled(
       lessonPlan.submodules.length,
@@ -1340,10 +1139,6 @@ class CourseGenerationService {
       taskCount: lessonPlan.submodules.length,
       task: (index) async {
         final submodule = lessonPlan.submodules[index];
-        GenerationDebugLog.submodule('course generation submodule start', {
-          'index': index,
-          'title': submodule['title'],
-        });
         lessons[index] = await generateSubmodule(
           lessonPlanJson: lessonPlanJson,
           submoduleJson: submodule,
@@ -1375,7 +1170,7 @@ class CourseGenerationService {
             packageId: courseId,
             version: '1.0.0',
             entrypoint: 'course.json',
-            createdBy: 'Kaiwe Studio / Gemma 4',
+            createdBy: 'Kaiwe Studio / Kaiwe AI',
             assets: const [],
           ),
           course: course,
@@ -1445,11 +1240,6 @@ Every id and type must be a quoted string. Use exactly these three content items
 one quiz question, and four quiz options. Keep the markdown under 100 words. Remove
 trailing commas. Return JSON only with no markdown fence or explanation.
 ''';
-    GenerationDebugLog.submodule('repair request start', {
-      'title': submoduleJson['title'],
-      'candidateLength': candidateText.length,
-      'promptLength': repairPrompt.length,
-    });
     final repaired = await _completeWithTimeout(
       InferenceRequest(
         systemPrompt: PromptTemplates.generateSubmodule,
@@ -1470,10 +1260,6 @@ trailing commas. Return JSON only with no markdown fence or explanation.
         submoduleJson: submoduleJson,
       );
       if (salvaged != null) {
-        GenerationDebugLog.submodule('salvaged truncated response', {
-          'title': submoduleJson['title'],
-          'blockCount': salvaged.blocks.length,
-        });
         return salvaged;
       }
       throw CourseGenerationException(
@@ -1612,11 +1398,8 @@ trailing commas. Return JSON only with no markdown fence or explanation.
   ) {
     final structured = response.structured;
     if (structured.isEmpty) {
-      final rawPreview = _rawResponsePreview(response.text);
       throw CourseGenerationException(
-        rawPreview.isEmpty
-            ? 'Gemma did not return valid $label JSON.'
-            : 'Gemma did not return valid $label JSON. Raw response preview: $rawPreview',
+        'Kaiwe AI did not return valid $label JSON.',
       );
     }
     return Map<String, dynamic>.from(structured);
@@ -1959,13 +1742,6 @@ trailing commas. Return JSON only with no markdown fence or explanation.
         .replaceAll(r'\\', '\\');
   }
 
-  String _rawResponsePreview(String text) {
-    final trimmed = text.trim().replaceAll(RegExp(r'\s+'), ' ');
-    if (trimmed.isEmpty) return '';
-    if (trimmed.length <= 700) return trimmed;
-    return '${trimmed.substring(0, 700)}...';
-  }
-
   void _validateLessonPlan(CourseLessonPlan plan) {
     if (plan.title.trim().isEmpty ||
         plan.subject.trim().isEmpty ||
@@ -1973,22 +1749,22 @@ trailing commas. Return JSON only with no markdown fence or explanation.
         plan.curriculum.trim().isEmpty ||
         plan.language.trim().isEmpty) {
       throw const CourseGenerationException(
-        'Gemma lesson plan is missing course metadata.',
+        'Kaiwe AI lesson plan is missing course metadata.',
       );
     }
     if (plan.objectives.length < 2) {
       throw const CourseGenerationException(
-        'Gemma lesson plan needs at least two objectives.',
+        'Kaiwe AI lesson plan needs at least two objectives.',
       );
     }
     if (plan.submodules.isEmpty) {
       throw const CourseGenerationException(
-        'Gemma lesson plan needs at least one submodule.',
+        'Kaiwe AI lesson plan needs at least one submodule.',
       );
     }
     if (plan.goals.isEmpty && plan.tutorGoals.isEmpty) {
       throw const CourseGenerationException(
-        'Gemma lesson plan needs at least one goal.',
+        'Kaiwe AI lesson plan needs at least one goal.',
       );
     }
   }

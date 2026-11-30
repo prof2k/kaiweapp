@@ -60,7 +60,7 @@ void main() {
     expect(required, isNot(contains('lessonPlan')));
   });
 
-  test('repairs a single-objective Gemma lesson plan', () async {
+  test('repairs a single-objective Kaiwe AI lesson plan', () async {
     final response = _lessonPlanResponse()
       ..['objectives'] = [
         'Students will be able to name what plants need to grow.',
@@ -116,7 +116,7 @@ void main() {
     expect(client.requests.single.purpose, 'generate_lesson_plan');
   });
 
-  test('accepts a single-submodule Gemma lesson plan', () async {
+  test('accepts a single-submodule Kaiwe AI lesson plan', () async {
     final response = _lessonPlanResponse()
       ..['subModules'] = ['What Plants Need'];
     final client = _FakeInferenceClient([
@@ -199,7 +199,7 @@ void main() {
   );
 
   test(
-    'no-source flow asks Gemma to create lesson notes from metadata',
+    'no-source flow asks Kaiwe AI to create lesson notes from metadata',
     () async {
       final client = _FakeInferenceClient([
         _lessonPlanResponse(),
@@ -671,7 +671,7 @@ void main() {
     );
   });
 
-  test('invalid model JSON error includes raw response preview', () async {
+  test('invalid model JSON error hides raw generated text', () async {
     final client = _FakeInferenceClient(
       [const {}, const {}],
       texts: const [
@@ -695,7 +695,7 @@ void main() {
         isA<CourseGenerationException>().having(
           (error) => error.message,
           'message',
-          contains('Raw response preview: I can help'),
+          allOf(contains('lesson plan JSON'), isNot(contains('I can help'))),
         ),
       ),
     );
@@ -709,7 +709,7 @@ class _NeverCompletingInferenceClient implements InferenceClient {
   Future<bool> get isAvailable async => true;
 
   @override
-  InferenceRoute get route => InferenceRoute.openRouter;
+  InferenceRoute get route => InferenceRoute.firebaseAI;
 
   @override
   Future<InferenceResponse> complete(InferenceRequest request) {
@@ -732,7 +732,7 @@ class _CancellationAwareStreamClient implements InferenceClient {
   Future<bool> get isAvailable async => true;
 
   @override
-  InferenceRoute get route => InferenceRoute.openRouter;
+  InferenceRoute get route => InferenceRoute.firebaseAI;
 
   @override
   Future<InferenceResponse> complete(InferenceRequest request) {
@@ -774,7 +774,7 @@ class _FakeInferenceClient implements InferenceClient {
   int maxConcurrentRequests = 0;
 
   @override
-  InferenceRoute get route => InferenceRoute.openRouter;
+  InferenceRoute get route => InferenceRoute.firebaseAI;
 
   @override
   Future<bool> get isAvailable async => true;

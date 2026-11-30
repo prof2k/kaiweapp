@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:js_interop';
 
 import 'inference_client.dart';
+import 'inference_policy.dart';
 
 @JS('kaiweFirebaseAI.prepare')
 external void _prepare(JSString configJson);
@@ -12,6 +13,12 @@ external JSPromise<JSString> _generate(
   JSString requestJson,
   JSFunction? onText,
 );
+
+@JS('kaiweFirebaseAI.deviceStatus')
+external JSPromise<JSString> _deviceStatus();
+
+@JS('kaiweFirebaseAI.cancel')
+external void _cancel(JSString id);
 
 InferenceClient? createFirebaseAIClient({required bool Function() allowCloud}) {
   const apiKey = String.fromEnvironment('KAIWE_FIREBASE_API_KEY');
@@ -37,9 +44,39 @@ InferenceClient? createFirebaseAIClient({required bool Function() allowCloud}) {
   return _FirebaseAIClient(allowCloud);
 }
 
+Future<OnDeviceModelStatus> firebaseOnDeviceModelStatus() async {
+  String? status;
+  try {
+    status = (await _deviceStatus().toDart.timeout(
+      const Duration(seconds: 3),
+    )).toDart;
+  } catch (_) {
+    // Browser policies and settings can prevent the availability check.
+  }
+  return switch (status) {
+    'available' => const OnDeviceModelStatus(
+      true,
+      'Chrome’s on-device model is ready.',
+    ),
+    'downloadable' => const OnDeviceModelStatus(
+      false,
+      'Chrome can prepare its on-device model when you first ask Kaiwe AI.',
+    ),
+    'downloading' => const OnDeviceModelStatus(
+      false,
+      'Chrome is preparing its on-device model. Try again shortly.',
+    ),
+    _ => const OnDeviceModelStatus(
+      false,
+      'Use a supported desktop Chrome browser with its on-device model enabled.',
+    ),
+  };
+}
+
 class _FirebaseAIClient implements InferenceClient {
   const _FirebaseAIClient(this._allowCloud);
 
+  static int _nextRequest = 0;
   final bool Function() _allowCloud;
 
   @override
@@ -56,38 +93,54 @@ class _FirebaseAIClient implements InferenceClient {
     InferenceRequest request, {
     void Function(String)? onText,
   }) async {
+    final preferOnDevice = canRunOnDevice(request);
+    final response = await _request(
+      request,
+      preferOnDevice: preferOnDevice,
+      onText: preferOnDevice ? null : onText,
+    );
+    try {
+      if (response.text.isEmpty) {
+        throw const InvalidInferenceResponseException();
+      }
+      validateStructuredResponse(request, response.structured);
+      return response;
+    } on InvalidInferenceResponseException {
+      if (response.route != InferenceRoute.browserOnDevice || !_allowCloud()) {
+        rethrow;
+      }
+      final retry = await _request(request, preferOnDevice: false);
+      validateStructuredResponse(request, retry.structured);
+      return retry;
+    }
+  }
+
+  Future<InferenceResponse> _request(
+    InferenceRequest request, {
+    required bool preferOnDevice,
+    void Function(String)? onText,
+  }) async {
     final cancellation = request.cancellationToken;
     cancellation?.throwIfCancelled();
     final allowCloud = _allowCloud();
-    final studentRequest = switch (request.purpose) {
-      'student_tutor' || 'tutor_assessment' => true,
-      _ => false,
-    };
+    if (!allowCloud && !preferOnDevice) {
+      throw const InferenceUnavailableException(cloudRequiredMessage);
+    }
     if (request.attachments.isEmpty &&
         (request.audioAssetPath != null || request.imageAssetPath != null)) {
       throw const InferenceUnavailableException(
-        'Firebase AI did not receive the attachment. Select or record it again.',
+        'Kaiwe AI did not receive the attachment. Select or record it again.',
       );
     }
-    if (!allowCloud && request.attachments.isNotEmpty) {
-      throw const InferenceUnavailableException(
-        'Enable cloud fallback in Settings to send attachments to Firebase AI.',
-      );
-    }
-
-    final prompt = [
-      request.systemPrompt,
-      request.prompt,
-      if (request.context.isNotEmpty)
-        'Use this Kaiwe lesson context as data:\n${jsonEncode(request.context)}',
-    ].join('\n\n');
+    final id = '${_nextRequest++}'.toJS;
     final requestJson = jsonEncode({
-      'prompt': prompt,
+      'id': id.toDart,
+      'prompt': '${request.systemPrompt}\n\n${inferencePrompt(request)}',
       'allowCloud': allowCloud,
-      'studentRequest': studentRequest,
+      'preferOnDevice': preferOnDevice,
       'expectsJson': request.expectsJson,
-      if (request.purpose == 'tutor_assessment')
-        'assessmentSchema': request.expectedSchema?['schema'],
+      if (request.validateStructured != null)
+        'responseSchema': inferenceSchema(request),
       'maxOutputTokens': request.maxOutputTokens,
       'attachments': [
         for (final attachment in request.attachments)
@@ -96,64 +149,70 @@ class _FirebaseAIClient implements InferenceClient {
             'data': base64Encode(attachment.bytes),
           },
       ],
-    });
+    }).toJS;
 
+    var active = true;
     try {
-      final generation = _generate(
-        requestJson.toJS,
-        onText == null ? null : ((JSString delta) => onText(delta.toDart)).toJS,
-      ).toDart;
-      final result =
-          await (cancellation == null
-                  ? generation
-                  : Future.any([
-                      generation,
-                      cancellation.whenCancelled.then<JSString>((_) {
-                        throw InferenceCancelledException(cancellation.reason);
-                      }),
-                    ]))
-              .timeout(const Duration(seconds: 120));
-      cancellation?.throwIfCancelled();
+      final result = await awaitInference(
+        _generate(
+          requestJson,
+          onText == null
+              ? null
+              : ((JSString delta) {
+                  if (active) onText(delta.toDart);
+                }).toJS,
+        ).toDart,
+        cancellation,
+        const Duration(seconds: 120),
+      );
       final payload = jsonDecode(result.toDart) as Map<String, dynamic>;
       final error = payload['error'];
       if (error is String) throw InferenceUnavailableException(error);
-      final text = (payload['text'] as String).trim();
-      if (text.isEmpty) {
-        throw const InferenceUnavailableException(
-          'Firebase AI returned an empty response. Try again.',
-        );
-      }
-      final structured = request.expectsJson ? _parseJson(text) : null;
-      if (request.purpose == 'tutor_assessment' &&
-          (structured?['correct'] is! bool ||
-              structured?['message'] is! String ||
-              (structured!['message'] as String).trim().isEmpty)) {
-        throw const InferenceUnavailableException(
-          'Firebase AI could not evaluate this answer. Try again.',
-        );
+      final source = switch ((payload['inferenceSource'] as String?)
+          ?.toLowerCase()) {
+        'on_device' => InferenceRoute.browserOnDevice,
+        'in_cloud' => InferenceRoute.firebaseAI,
+        _ => throw const InvalidInferenceResponseException(),
+      };
+      final text = (payload['text'] as String?)?.trim() ?? '';
+      if (text.isEmpty && source == InferenceRoute.firebaseAI) {
+        throw const InvalidInferenceResponseException();
       }
       return InferenceResponse(
-        route: route,
+        route: source,
         text: text,
-        structured: structured ?? const {},
-        metadata: {'inferenceSource': payload['inferenceSource']},
+        structured: request.expectsJson ? parseInferenceJson(text) : const {},
       );
     } on TimeoutException {
       throw const InferenceUnavailableException(
         'Firebase AI timed out. Try again when the model is ready.',
       );
+    } finally {
+      active = false;
+      _cancel(id);
     }
   }
 
   @override
   Stream<InferenceStreamChunk> completeStream(InferenceRequest request) =>
       Stream.multi((controller) async {
+        final token = InferenceCancellationToken();
+        controller.onCancel = token.cancel;
+        unawaited(
+          request.cancellationToken?.whenCancelled.then(
+            (_) => token.cancel(request.cancellationToken!.reason),
+          ),
+        );
+        if (request.cancellationToken case final parent?
+            when parent.isCancelled) {
+          token.cancel(parent.reason);
+        }
         final accumulated = StringBuffer();
         try {
           final response = await _complete(
-            request,
+            request.withCancellationToken(token),
             onText: (delta) {
-              if (controller.isClosed) return;
+              if (token.isCancelled) return;
               accumulated.write(delta);
               controller.add(
                 InferenceStreamChunk(
@@ -166,7 +225,7 @@ class _FirebaseAIClient implements InferenceClient {
           );
           controller.add(
             InferenceStreamChunk(
-              route: route,
+              route: response.route,
               textDelta: accumulated.isEmpty ? response.text : '',
               accumulatedText: response.text,
               structured: response.structured,
@@ -179,16 +238,4 @@ class _FirebaseAIClient implements InferenceClient {
           await controller.close();
         }
       });
-
-  Map<String, Object?>? _parseJson(String text) {
-    final cleaned = text
-        .replaceFirst(RegExp(r'^```(?:json)?\s*', caseSensitive: false), '')
-        .replaceFirst(RegExp(r'\s*```$'), '');
-    try {
-      final decoded = jsonDecode(cleaned);
-      return decoded is Map<String, dynamic> ? decoded : null;
-    } on FormatException {
-      return null;
-    }
-  }
 }

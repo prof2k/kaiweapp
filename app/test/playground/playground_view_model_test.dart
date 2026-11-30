@@ -317,7 +317,7 @@ void main() {
       expect(viewModel.isBlockCorrect(block), isNull);
       expect(viewModel.isBlockComplete(block), isFalse);
       expect(viewModel.isBlockWaived(block), isTrue);
-      expect(viewModel.feedback, contains('optional'));
+      expect(viewModel.feedback, contains('You can skip this check'));
       expect(viewModel.routeLabel, 'Inference unavailable');
       await viewModel.markSelectedLessonUnderstood();
       expect(viewModel.selectedLessonReadyToAdvance, isTrue);
@@ -491,7 +491,7 @@ void main() {
 
       final understoodWrite = viewModel.markSelectedLessonUnderstood();
       final advanceWrite = viewModel.advanceSelectedLesson();
-      final interactionWrite = viewModel.recordGemmaInteraction();
+      final interactionWrite = viewModel.recordKaiweAiInteraction();
       await _nextEventLoop();
 
       expect(store.saves, hasLength(1));
@@ -500,7 +500,7 @@ void main() {
       expect(restarted.isLessonUnderstood(0), isFalse);
       expect(restarted.isLessonUnlocked(1), isFalse);
       expect(restarted.selectedLessonIndex, 0);
-      expect(restarted.gemmaHelpInteractionsForLesson(1), 0);
+      expect(restarted.aiHelpInteractionsForLesson(1), 0);
 
       store.saves[0].release();
       await understoodWrite;
@@ -510,7 +510,7 @@ void main() {
       expect(restarted.isLessonUnderstood(0), isTrue);
       expect(restarted.isLessonUnlocked(1), isFalse);
       expect(restarted.selectedLessonIndex, 0);
-      expect(restarted.gemmaHelpInteractionsForLesson(1), 0);
+      expect(restarted.aiHelpInteractionsForLesson(1), 0);
 
       store.saves[1].release();
       await advanceWrite;
@@ -520,7 +520,7 @@ void main() {
       expect(restarted.isLessonUnderstood(0), isTrue);
       expect(restarted.isLessonUnlocked(1), isTrue);
       expect(restarted.selectedLessonIndex, 1);
-      expect(restarted.gemmaHelpInteractionsForLesson(1), 0);
+      expect(restarted.aiHelpInteractionsForLesson(1), 0);
 
       store.saves[2].release();
       await interactionWrite;
@@ -529,7 +529,7 @@ void main() {
       expect(restarted.isLessonUnderstood(0), isTrue);
       expect(restarted.isLessonUnlocked(1), isTrue);
       expect(restarted.selectedLessonIndex, 1);
-      expect(restarted.gemmaHelpInteractionsForLesson(1), 1);
+      expect(restarted.aiHelpInteractionsForLesson(1), 1);
       expect(store.maxConcurrentSaves, 1);
     },
   );
@@ -703,7 +703,7 @@ class _CountingInferenceClient implements InferenceClient {
   Future<bool> get isAvailable async => true;
 
   @override
-  InferenceRoute get route => InferenceRoute.openRouter;
+  InferenceRoute get route => InferenceRoute.firebaseAI;
 
   @override
   Future<InferenceResponse> complete(InferenceRequest request) async {
@@ -735,7 +735,7 @@ class _FeedbackInferenceClient implements InferenceClient {
   Future<bool> get isAvailable async => true;
 
   @override
-  InferenceRoute get route => InferenceRoute.openRouter;
+  InferenceRoute get route => InferenceRoute.firebaseAI;
 
   @override
   Future<InferenceResponse> complete(InferenceRequest request) async {

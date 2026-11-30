@@ -4,7 +4,6 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
 import '../../ai/inference/inference_client.dart';
-import '../../ai/inference/inference_route_label.dart';
 import '../../ai/services/tutor_service.dart';
 import '../../app/user/kaiwe_user_profile.dart';
 import '../../data/repositories/playground_progress_store.dart';
@@ -56,6 +55,8 @@ class PlaygroundViewModel extends ChangeNotifier {
   String? _feedback;
   String? _feedbackBlockId;
   String? _routeLabel;
+  InferenceRoute? _feedbackRoute;
+  InferenceCancellationToken? _evaluationToken;
   String? _recordingAudioBlockId;
   String? _capturingMediaBlockId;
   bool _reportWorking = false;
@@ -70,7 +71,7 @@ class PlaygroundViewModel extends ChangeNotifier {
   final Map<String, Map<String, int>> _blockAttemptsByLesson = {};
   final Map<String, DateTime> _lessonUpdatedAt = {};
   final Map<String, Set<int>> _selectedChoiceIndexes = {};
-  final Map<String, int> _gemmaHelpInteractionsByLesson = {};
+  final Map<String, int> _aiHelpInteractionsByLesson = {};
   Future<void> _writeTail = Future.value();
   Future<void> _latestWrite = Future.value();
   int _mediaCaptureGeneration = 0;
@@ -82,6 +83,7 @@ class PlaygroundViewModel extends ChangeNotifier {
   String? get feedback => _feedback;
   String? get feedbackBlockId => _feedbackBlockId;
   String? get routeLabel => _routeLabel;
+  InferenceRoute? get feedbackRoute => _feedbackRoute;
   bool get reportWorking => _reportWorking;
   String? get reportStatusMessage => _reportStatusMessage;
   bool get reportStatusIsError => _reportStatusIsError;
@@ -100,7 +102,7 @@ class PlaygroundViewModel extends ChangeNotifier {
       .entries
       .where((entry) => isLessonComplete(entry.key))
       .length;
-  int get gemmaHelpInteractionCount => _gemmaHelpInteractionsByLesson.values
+  int get kaiweAiHelpInteractionCount => _aiHelpInteractionsByLesson.values
       .fold(0, (total, count) => total + count);
   double get masteryThreshold => _package.course.masteryRule.threshold;
   int get requiredCorrectAnswers =>
@@ -113,8 +115,8 @@ class PlaygroundViewModel extends ChangeNotifier {
       _unlockedLessonIds.contains(_package.course.lessons[index].id);
   bool isLessonUnderstood(int index) =>
       _understoodLessonIds.contains(_package.course.lessons[index].id);
-  int gemmaHelpInteractionsForLesson(int index) =>
-      _gemmaHelpInteractionsByLesson[_package.course.lessons[index].id] ?? 0;
+  int aiHelpInteractionsForLesson(int index) =>
+      _aiHelpInteractionsByLesson[_package.course.lessons[index].id] ?? 0;
 
   bool isBlockComplete(LessonBlock block) {
     if (isBlockWaived(block)) return false;
@@ -228,7 +230,7 @@ class PlaygroundViewModel extends ChangeNotifier {
       _lessonUpdatedAt.clear();
       _progressUpdatedAt = null;
       _selectedChoiceIndexes.clear();
-      _gemmaHelpInteractionsByLesson.clear();
+      _aiHelpInteractionsByLesson.clear();
       if (package.course.lessons.isNotEmpty) {
         _unlockedLessonIds.add(package.course.lessons.first.id);
       }
@@ -259,7 +261,7 @@ class PlaygroundViewModel extends ChangeNotifier {
     _lessonUpdatedAt.removeWhere(
       (lessonId, _) => !lessonIds.contains(lessonId),
     );
-    _gemmaHelpInteractionsByLesson.removeWhere(
+    _aiHelpInteractionsByLesson.removeWhere(
       (lessonId, _) => !lessonIds.contains(lessonId),
     );
     for (final lesson in package.course.lessons) {
@@ -293,6 +295,7 @@ class PlaygroundViewModel extends ChangeNotifier {
     if (_disposed) return;
     _selectedLessonIndex = index;
     _feedback = null;
+    _feedbackRoute = null;
     _feedbackBlockId = null;
     notifyListeners();
     await _persistProgress();
@@ -302,14 +305,15 @@ class PlaygroundViewModel extends ChangeNotifier {
     _understoodLessonIds.add(_selectedLessonId);
     _touchSelectedLesson();
     _feedback = null;
+    _feedbackRoute = null;
     _feedbackBlockId = null;
     final write = _persistProgress();
     notifyListeners();
     return write;
   }
 
-  Future<void> recordGemmaInteraction() {
-    _gemmaHelpInteractionsByLesson.update(
+  Future<void> recordKaiweAiInteraction() {
+    _aiHelpInteractionsByLesson.update(
       _selectedLessonId,
       (count) => count + 1,
       ifAbsent: () => 1,
@@ -341,6 +345,7 @@ class PlaygroundViewModel extends ChangeNotifier {
         : 'Not quite. ${question.hint}';
     _feedbackBlockId = block.id;
     _routeLabel = 'Checked on device';
+    _feedbackRoute = null;
     await _persistProgress();
     notifyListeners();
   }
@@ -360,6 +365,7 @@ class PlaygroundViewModel extends ChangeNotifier {
     );
     if (!selected.add(selectedIndex)) selected.remove(selectedIndex);
     _feedback = null;
+    _feedbackRoute = null;
     _feedbackBlockId = null;
     _routeLabel = null;
     notifyListeners();
@@ -394,6 +400,7 @@ class PlaygroundViewModel extends ChangeNotifier {
     }
     _feedbackBlockId = block.id;
     _routeLabel = 'Checked on device';
+    _feedbackRoute = null;
     await _persistProgress();
     notifyListeners();
   }
@@ -424,6 +431,7 @@ class PlaygroundViewModel extends ChangeNotifier {
     _capturingMediaBlockId = block.id;
     final captureGeneration = _mediaCaptureGeneration;
     _feedback = null;
+    _feedbackRoute = null;
     _feedbackBlockId = null;
     _routeLabel = null;
     notifyListeners();
@@ -446,12 +454,12 @@ class PlaygroundViewModel extends ChangeNotifier {
       if (_isCurrentMediaCapture(captureGeneration)) {
         _showCaptureFailure(error, block);
       }
-    } catch (error) {
+    } catch (_) {
       if (_isCurrentMediaCapture(captureGeneration)) {
         _showCaptureFailure(
           StudentMediaCaptureException(
             'Kaiwe could not start the microphone. Check microphone access and '
-            'try again. ($error)',
+            'try again.',
           ),
           block,
         );
@@ -477,6 +485,7 @@ class PlaygroundViewModel extends ChangeNotifier {
 
     _capturingMediaBlockId = block.id;
     _feedback = null;
+    _feedbackRoute = null;
     _feedbackBlockId = null;
     _routeLabel = null;
     notifyListeners();
@@ -496,11 +505,11 @@ class PlaygroundViewModel extends ChangeNotifier {
       await _evaluateMedia(block, capture);
     } on StudentMediaCaptureException catch (error) {
       _showCaptureFailure(error, block);
-    } catch (error) {
+    } catch (_) {
       _showCaptureFailure(
         StudentMediaCaptureException(
           'Kaiwe could not open the image chooser. Check file access and try '
-          'again. ($error)',
+          'again.',
         ),
         block,
       );
@@ -524,12 +533,11 @@ class PlaygroundViewModel extends ChangeNotifier {
     } on StudentMediaCaptureException catch (error) {
       _recordingAudioBlockId = null;
       _showCaptureFailure(error, block);
-    } catch (error) {
+    } catch (_) {
       _recordingAudioBlockId = null;
       _showCaptureFailure(
         StudentMediaCaptureException(
-          'Kaiwe could not finish that recording. Record the answer again. '
-          '($error)',
+          'Kaiwe could not finish that recording. Record the answer again.',
         ),
         block,
       );
@@ -568,7 +576,7 @@ class PlaygroundViewModel extends ChangeNotifier {
       _feedbackBlockId = null;
       _feedback = status.masteryReached
           ? 'Mark that you understand this lesson before moving on.'
-          : 'Review this lesson and try the checks again. Gemma can help explain the parts that feel unclear.';
+          : 'Review this lesson and try the checks again. Kaiwe AI can help explain the parts that feel unclear.';
       notifyListeners();
       return;
     }
@@ -581,6 +589,7 @@ class PlaygroundViewModel extends ChangeNotifier {
       _unlockedLessonIds.add(_package.course.lessons[nextIndex].id);
       _selectedLessonIndex = nextIndex;
       _feedback = null;
+      _feedbackRoute = null;
       _feedbackBlockId = null;
     } else {
       _feedback = 'You finished this lesson pack. Nice work.';
@@ -599,8 +608,10 @@ class PlaygroundViewModel extends ChangeNotifier {
     List<InferenceAttachment> attachments = const [],
     Map<String, Object?> assessmentContext = const {},
   }) async {
+    final token = _evaluationToken = InferenceCancellationToken();
     _working = true;
     _feedback = null;
+    _feedbackRoute = null;
     _feedbackBlockId = null;
     notifyListeners();
     try {
@@ -612,16 +623,16 @@ class PlaygroundViewModel extends ChangeNotifier {
         imageAssetPath: imageAssetPath,
         attachments: attachments,
         assessmentContext: assessmentContext,
+        cancellationToken: token,
       );
+      if (_disposed) return;
       _feedback = result.message;
       _feedbackBlockId = block.id;
-      _routeLabel = switch (result.inferenceSource) {
-        'on_device' => 'Firebase AI Logic · On device',
-        'in_cloud' => 'Firebase AI Logic · Cloud',
-        _ => inferenceRouteLabel(result.route),
-      };
+      _feedbackRoute = result.route;
+      _routeLabel = result.route.label;
       _recordBlockResult(block, result.correct);
     } catch (error) {
+      if (_disposed) return;
       final canGradeLocally = selectedIndex != null && block.question != null;
       final locallyCorrect =
           canGradeLocally && block.question!.correctIndex == selectedIndex;
@@ -632,21 +643,23 @@ class PlaygroundViewModel extends ChangeNotifier {
         _recordBlockResult(block, locallyCorrect);
       }
       _feedback = inferenceUnavailable && !canGradeLocally
-          ? 'Gemma is unavailable, so this AI-evaluated check is optional and will not block your progress. You can retry it after an inference route is configured.'
+          ? '${inferenceErrorMessage(error)} You can skip this check and keep learning.'
           : canGradeLocally
           ? locallyCorrect
                 ? 'Nice. This check is complete.'
                 : 'Not quite. ${block.question?.hint ?? 'Try again before moving on.'}'
           : attachments.isNotEmpty
           ? 'Kaiwe captured your answer but could not evaluate it. Nothing was '
-                'marked complete. ${error is InferenceUnavailableException ? error.message : 'Check the configured Gemma route and try again.'}'
-          : 'Inference is not configured yet, so Kaiwe cannot evaluate this response.';
+                'marked complete. ${inferenceErrorMessage(error)}'
+          : inferenceErrorMessage(error);
       _feedbackBlockId = block.id;
       _routeLabel = 'Inference unavailable';
+    } finally {
+      _evaluationToken = null;
+      _working = false;
+      if (!_disposed) notifyListeners();
     }
-    _working = false;
     await _persistProgress();
-    notifyListeners();
   }
 
   void _recordBlockResult(LessonBlock block, bool correct) {
@@ -740,7 +753,7 @@ class PlaygroundViewModel extends ChangeNotifier {
     _blockCorrectnessByLesson.clear();
     _blockAttemptsByLesson.clear();
     _lessonUpdatedAt.clear();
-    _gemmaHelpInteractionsByLesson.clear();
+    _aiHelpInteractionsByLesson.clear();
     _selectedChoiceIndexes.clear();
     for (final lesson in _package.course.lessons) {
       final savedLesson = progress?.lessons[lesson.id];
@@ -781,9 +794,8 @@ class PlaygroundViewModel extends ChangeNotifier {
       if (lessonUpdatedAt != null) {
         _lessonUpdatedAt[lesson.id] = lessonUpdatedAt;
       }
-      if (savedLesson.gemmaHelpInteractions > 0) {
-        _gemmaHelpInteractionsByLesson[lesson.id] =
-            savedLesson.gemmaHelpInteractions;
+      if (savedLesson.aiHelpInteractions > 0) {
+        _aiHelpInteractionsByLesson[lesson.id] = savedLesson.aiHelpInteractions;
       }
     }
     _progressUpdatedAt = progress?.updatedAt;
@@ -903,7 +915,7 @@ class PlaygroundViewModel extends ChangeNotifier {
           _blockCorrectnessByLesson[lesson.id] ?? const <String, bool>{};
       final attempts =
           _blockAttemptsByLesson[lesson.id] ?? const <String, int>{};
-      final interactions = _gemmaHelpInteractionsByLesson[lesson.id] ?? 0;
+      final interactions = _aiHelpInteractionsByLesson[lesson.id] ?? 0;
       final updatedAt = _lessonUpdatedAt[lesson.id];
       if (completed.isNotEmpty ||
           waived.isNotEmpty ||
@@ -916,7 +928,7 @@ class PlaygroundViewModel extends ChangeNotifier {
           waivedBlockIds: waived,
           blockCorrectness: correctness,
           blockAttemptCounts: attempts,
-          gemmaHelpInteractions: interactions,
+          aiHelpInteractions: interactions,
           updatedAt: updatedAt,
         );
       }
@@ -959,6 +971,7 @@ class PlaygroundViewModel extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _evaluationToken?.cancel();
     _mediaCaptureGeneration++;
     _recordingAudioBlockId = null;
     _capturingMediaBlockId = null;

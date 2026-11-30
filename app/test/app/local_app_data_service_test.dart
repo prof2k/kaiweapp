@@ -76,12 +76,7 @@ void main() {
     );
     final modelSettings = ModelRuntimeSettingsRepository(
       store: MemoryModelRuntimeSettingsStore(
-        const ModelRuntimeSettings(
-          provider: ModelProvider.openRouter,
-          selectedModelId: 'cloud-model',
-          openRouterApiKey: 'sk-or-secret',
-          liteRtModelPath: '/models/local.litertlm',
-        ),
+        const ModelRuntimeSettings(allowFirebaseCloudInference: true),
       ),
     );
     final service = LocalAppDataService(
@@ -112,9 +107,6 @@ void main() {
     );
     expect(draftProgress.loadProgress('user-package').currentStep, 1);
     expect(await playgroundProgress.loadProgress(progressCourse), isNull);
-    expect(modelSettings.settings.provider, ModelProvider.auto);
-    expect(modelSettings.settings.selectedModelId, isEmpty);
-    expect(modelSettings.settings.openRouterApiKey, isEmpty);
-    expect(modelSettings.settings.liteRtModelPath, isEmpty);
+    expect(modelSettings.settings.allowFirebaseCloudInference, isFalse);
   });
 }

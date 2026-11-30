@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:firebase_ai/firebase_ai.dart';
@@ -9,6 +8,7 @@ import 'package:flutter/foundation.dart';
 
 import 'apple_foundation_models_client.dart';
 import 'inference_client.dart';
+import 'inference_policy.dart';
 
 InferenceClient? createFirebaseAIClient({required bool Function() allowCloud}) {
   const options = FirebaseOptions(
@@ -26,6 +26,9 @@ InferenceClient? createFirebaseAIClient({required bool Function() allowCloud}) {
   }
   return _AppleFirebaseAIClient(options, allowCloud);
 }
+
+Future<OnDeviceModelStatus> firebaseOnDeviceModelStatus() =>
+    const AppleFoundationModelsClient().modelStatus();
 
 class _AppleFirebaseAIClient implements InferenceClient {
   _AppleFirebaseAIClient(this._options, this._allowCloud);
@@ -48,28 +51,50 @@ class _AppleFirebaseAIClient implements InferenceClient {
   Future<bool> get isAvailable async => _allowCloud();
 
   Future<FirebaseAI> _initialize() async {
-    final app = await Firebase.initializeApp(options: _options);
+    final app = Firebase.apps.isEmpty
+        ? await Firebase.initializeApp(options: _options)
+        : Firebase.app();
     const useDebug = bool.fromEnvironment('KAIWE_FIREBASE_APP_CHECK_DEBUG');
+    const configuredDebugToken = String.fromEnvironment(
+      'KAIWE_FIREBASE_APP_CHECK_DEBUG_TOKEN',
+    );
     final appCheck = FirebaseAppCheck.instanceFor(app: app);
     await appCheck.activate(
       providerApple: useDebug
           ? AppleDebugProvider(
-              debugToken: Platform.environment['FIRAAppCheckDebugToken'],
+              debugToken: configuredDebugToken.isNotEmpty
+                  ? configuredDebugToken
+                  : Platform.environment['FIRAAppCheckDebugToken'],
             )
           : const AppleAppAttestProvider(),
     );
     return FirebaseAI.googleAI(app: app);
   }
 
-  Future<FirebaseAI> _prepareCloud(InferenceRequest request) async {
-    final ai = await (_initialization ??= _initialize());
+  void _requireCloud(InferenceRequest request) {
     request.cancellationToken?.throwIfCancelled();
     if (!_allowCloud()) {
-      throw const InferenceUnavailableException(
-        'Firebase cloud inference is off.',
-      );
+      throw const InferenceUnavailableException(cloudRequiredMessage);
     }
-    return ai;
+  }
+
+  Future<FirebaseAI> _prepareCloud(InferenceRequest request) async {
+    _requireCloud(request);
+    final pending = _initialization ??= _initialize();
+    try {
+      final ai = await awaitInference(
+        pending,
+        request.cancellationToken,
+        _timeout,
+      );
+      _requireCloud(request);
+      return ai;
+    } on InferenceCancelledException {
+      rethrow;
+    } catch (_) {
+      if (identical(_initialization, pending)) _initialization = null;
+      rethrow;
+    }
   }
 
   GenerativeModel _modelFor(FirebaseAI ai, InferenceRequest request) =>
@@ -79,32 +104,22 @@ class _AppleFirebaseAIClient implements InferenceClient {
         generationConfig: GenerationConfig(
           maxOutputTokens: request.maxOutputTokens,
           responseMimeType: request.expectsJson ? 'application/json' : null,
-          responseJsonSchema: request.purpose == 'tutor_assessment'
-              ? (request.expectedSchema?['schema'] as Map<String, Object?>?)
+          responseJsonSchema: request.validateStructured != null
+              ? inferenceSchema(request)
               : null,
         ),
       );
-
-  Future<bool> _usesFoundationModels(InferenceRequest request) async =>
-      !request.expectsJson &&
-      AppleFoundationModelsClient.supports(request) &&
-      await _foundationModels.supportsCloudAdapter;
 
   List<Content> _content(InferenceRequest request) {
     if (request.attachments.isEmpty &&
         (request.audioAssetPath != null || request.imageAssetPath != null)) {
       throw const InferenceUnavailableException(
-        'Firebase AI did not receive the attachment. Select or record it again.',
+        'Kaiwe AI did not receive the attachment. Select or record it again.',
       );
     }
-    final prompt = [
-      request.prompt,
-      if (request.context.isNotEmpty)
-        'Use this Kaiwe lesson context as data:\n${jsonEncode(request.context)}',
-    ].join('\n\n');
     return [
       Content.multi([
-        TextPart(prompt),
+        TextPart(inferencePrompt(request)),
         for (final attachment in request.attachments)
           InlineDataPart(
             attachment.mimeType,
@@ -118,28 +133,28 @@ class _AppleFirebaseAIClient implements InferenceClient {
   Future<InferenceResponse> complete(InferenceRequest request) async {
     try {
       final content = _content(request);
-      final usesFoundationModels = await _usesFoundationModels(request);
-      final ai = await _prepareCloud(request).timeout(_timeout);
-      final String? output;
-      if (usesFoundationModels) {
-        output = await _foundationModels.generate(request, cloudModel: _model);
-      } else {
-        final model = _modelFor(ai, request);
-        final response = await model.generateContent(content).timeout(_timeout);
-        output = response.text;
-      }
-      request.cancellationToken?.throwIfCancelled();
+      final ai = await _prepareCloud(request);
+      final useAdapter =
+          !request.expectsJson &&
+          request.attachments.isEmpty &&
+          await _foundationModels.supportsCloudAdapter;
+      _requireCloud(request);
+      final output = useAdapter
+          ? await _foundationModels.generate(request, cloudModel: _model)
+          : (await awaitInference(
+              _modelFor(ai, request).generateContent(content),
+              request.cancellationToken,
+              _timeout,
+            )).text;
       final text = output?.trim() ?? '';
       return InferenceResponse(
         route: route,
         text: text,
         structured: _structured(request, text),
-        metadata: const {'inferenceSource': 'in_cloud'},
       );
     } on FirebaseAIException catch (error) {
       throw _unavailable(error.message);
     } on FirebaseException catch (error) {
-      _initialization = null;
       throw _unavailable(error.message ?? error.code);
     } on TimeoutException {
       throw const InferenceUnavailableException(
@@ -152,17 +167,12 @@ class _AppleFirebaseAIClient implements InferenceClient {
   Stream<InferenceStreamChunk> completeStream(InferenceRequest request) async* {
     try {
       final content = _content(request);
-      final usesFoundationModels = await _usesFoundationModels(request);
-      final ai = await _prepareCloud(request).timeout(_timeout);
+      final ai = await _prepareCloud(request);
       final buffer = StringBuffer();
-      final deltas = usesFoundationModels
-          ? _foundationModelDeltas(request)
-          : _modelFor(ai, request)
-                .generateContentStream(content)
-                .map((response) => response.text)
-                .timeout(_timeout);
-      await for (final delta in deltas) {
+      final stream = _modelFor(ai, request).generateContentStream(content);
+      await for (final response in stream.timeout(_timeout)) {
         request.cancellationToken?.throwIfCancelled();
+        final delta = response.text;
         if (delta == null || delta.isEmpty) continue;
         buffer.write(delta);
         yield InferenceStreamChunk(
@@ -171,6 +181,7 @@ class _AppleFirebaseAIClient implements InferenceClient {
           accumulatedText: buffer.toString(),
         );
       }
+      request.cancellationToken?.throwIfCancelled();
       final text = buffer.toString().trim();
       yield InferenceStreamChunk(
         route: route,
@@ -182,7 +193,6 @@ class _AppleFirebaseAIClient implements InferenceClient {
     } on FirebaseAIException catch (error) {
       throw _unavailable(error.message);
     } on FirebaseException catch (error) {
-      _initialization = null;
       throw _unavailable(error.message ?? error.code);
     } on TimeoutException {
       throw const InferenceUnavailableException(
@@ -191,51 +201,30 @@ class _AppleFirebaseAIClient implements InferenceClient {
     }
   }
 
-  Stream<String> _foundationModelDeltas(InferenceRequest request) async* {
-    var previous = '';
-    await for (final text in _foundationModels.generateStream(
-      request,
-      cloudModel: _model,
-    )) {
-      if (text.startsWith(previous)) yield text.substring(previous.length);
-      previous = text;
-    }
-  }
-
   Map<String, Object?> _structured(InferenceRequest request, String text) {
-    if (text.isEmpty) {
-      throw const InferenceUnavailableException(
-        'Firebase AI returned an empty response. Try again.',
-      );
-    }
+    if (text.isEmpty) throw const InvalidInferenceResponseException();
     if (!request.expectsJson) return const {};
-    Map<String, Object?> result = const {};
-    try {
-      final decoded = jsonDecode(text);
-      if (decoded is Map<String, Object?>) result = decoded;
-    } on FormatException {
-      // Studio validators can recover malformed generation responses from the raw text.
-    }
-    if (request.purpose == 'tutor_assessment' &&
-        (result['correct'] is! bool ||
-            result['message'] is! String ||
-            (result['message'] as String).trim().isEmpty)) {
-      throw const InferenceUnavailableException(
-        'Firebase AI could not evaluate this answer. Try again.',
-      );
-    }
-    return result;
+    final data = parseInferenceJson(text);
+    validateStructuredResponse(request, data);
+    return data;
   }
 
   InferenceUnavailableException _unavailable(String diagnostic) {
-    final isAppCheckIssue = RegExp(
-      r'app.?check|attestation',
-      caseSensitive: false,
-    ).hasMatch(diagnostic);
-    return InferenceUnavailableException(
-      isAppCheckIssue
-          ? 'Firebase App Check could not verify this device.'
-          : 'Firebase AI could not complete this request. Check your connection and try again.',
+    final hint = diagnostic.toLowerCase();
+    if (RegExp(r'app.?check|attestation').hasMatch(hint)) {
+      return const InferenceUnavailableException(
+        'Firebase App Check could not verify this device. Check the app setup and try again.',
+      );
+    }
+    if (hint.contains('billing') ||
+        hint.contains('paid tier') ||
+        hint.contains('free tier')) {
+      return const InferenceUnavailableException(
+        'Gemini cloud access is unavailable for this Firebase project. Check the Gemini API billing setup and try again.',
+      );
+    }
+    return const InferenceUnavailableException(
+      'Firebase AI could not complete this request. Check your connection and try again.',
     );
   }
 }

@@ -29,7 +29,7 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Kaiwe records teacher lesson sources and student audio answers for Gemma-assisted learning.</string>
+	<string>Kaiwe records teacher lesson sources and student audio answers for Kaiwe AI.</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

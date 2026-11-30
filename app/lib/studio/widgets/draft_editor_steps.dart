@@ -229,7 +229,7 @@ class _SubmodulesStep extends StatefulWidget {
     required this.onReturnToLessonPlan,
     required this.onNext,
     required this.onModuleProgressChanged,
-    required this.onContextualGemma,
+    required this.onContextualKaiweAi,
   });
 
   final LearnPackage package;
@@ -255,12 +255,13 @@ class _SubmodulesStep extends StatefulWidget {
     required bool completedAllModules,
   })
   onModuleProgressChanged;
-  final Future<GemmaEditResponse> Function(
-    GemmaEditTarget target,
+  final Future<KaiweAiEditResponse> Function(
+    KaiweAiEditTarget target,
     String instruction,
     String? audioPath,
+    InferenceCancellationToken cancellationToken,
   )
-  onContextualGemma;
+  onContextualKaiweAi;
   @override
   State<_SubmodulesStep> createState() => _SubmodulesStepState();
 }
@@ -416,6 +417,14 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
     if (_expandedIndex == index) {
       return Column(
         children: [
+          if (generationUpdate?.route case final route?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: InferenceSourceBadge(route: route),
+              ),
+            ),
           _BlockEditor(
             key: ValueKey(lesson.id),
             lesson: lesson,
@@ -423,7 +432,7 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
             onSaved: (nextLesson) => _saveLesson(index, nextLesson),
             onPatch: (patch, currentLesson) =>
                 _applyLessonPatch(index, patch, currentLesson),
-            onEditWithGemma: widget.onContextualGemma,
+            onEditWithKaiweAi: widget.onContextualKaiweAi,
           ),
           const SizedBox(height: 24),
           if (index < completedCount)
@@ -443,6 +452,7 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
     }
     return _LessonSummaryCard(
       title: title,
+      route: generationUpdate?.route,
       lesson: 'Lesson ${index + 1}',
       compact: true,
       complete: index < completedCount,
@@ -464,11 +474,6 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
   Future<void> _startBuildModules() async {
     final plan = widget.lessonPlan;
     if (_building || plan == null) {
-      GenerationDebugLog.state('module build skipped', {
-        'mounted': mounted,
-        'building': _building,
-        'hasPlan': plan != null,
-      });
       return;
     }
     final editedPlan = plan.withCourseEdits(widget.package.course);
@@ -481,15 +486,6 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
     ];
     if (pendingIndexes.isEmpty) return;
 
-    GenerationDebugLog.generation('module build start', {
-      'phase': 'submodules',
-      'submoduleCount': submodules.length,
-      'pendingCount': pendingIndexes.length,
-      'mode': 'bounded_parallel',
-      'maxConcurrentSubmodules':
-          _submoduleGenerationPolicy.maxConcurrentSubmodules,
-      'existingLessons': widget.package.course.lessons.length,
-    });
     setState(() {
       _building = true;
       _plannedSubmodules = submodules;
@@ -536,10 +532,6 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
         _expandedIndex ??= firstGenerated;
       }
     });
-    GenerationDebugLog.generation('module build end', {
-      'generated': generated.whereType<LessonDraft>().length,
-      'failed': _moduleErrors.length,
-    });
   }
 
   static const _submoduleGenerationPolicy = SubmoduleGenerationPolicy();
@@ -575,13 +567,6 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
     List<LessonDraft?> generated,
   ) async {
     final submodule = submodules[index];
-    final title = submodule['title'] as String? ?? 'Lesson ${index + 1}';
-    final startedAt = DateTime.now();
-    GenerationDebugLog.submodule('ui generation start', {
-      'index': index,
-      'title': title,
-      'mounted': mounted,
-    });
     try {
       SubmoduleGenerationStreamUpdate? latestUpdate;
       await for (final update in widget.onGenerateSubmodule(
@@ -597,7 +582,7 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
       final generatedLesson = latestUpdate?.lesson;
       if (generatedLesson == null) {
         throw CourseGenerationException(
-          'Gemma did not finish module ${index + 1}.',
+          'Kaiwe AI did not finish module ${index + 1}.',
         );
       }
       final submoduleId = _submoduleId(submodule, index);
@@ -618,33 +603,18 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
         }
       });
       await _queueGeneratedLessonsPersistence(generated);
-      GenerationDebugLog.state('submodule applied to state', {
-        'index': index,
-        'title': title,
-        'lessonId': lesson.id,
-        'blockCount': lesson.blocks.length,
-        'mounted': mounted,
-        'elapsedMs': DateTime.now().difference(startedAt).inMilliseconds,
-      });
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _buildingIndexes.remove(index);
-        _moduleErrors[index] = error.toString();
+        _moduleErrors[index] = inferenceErrorMessage(
+          error,
+          fallback: 'Could not build this module. Try again.',
+        );
       });
-      GenerationDebugLog.error(
-        '[State]',
-        'submodule generation failed in UI',
-        error,
-        null,
-        {'index': index, 'title': title, 'mounted': mounted},
-      );
       if (!_building) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Module ${index + 1} failed: $error'),
-            showCloseIcon: true,
-          ),
+          SnackBar(content: Text(_moduleErrors[index]!), showCloseIcon: true),
         );
       }
     }
@@ -1132,6 +1102,11 @@ class _ModuleGenerationCard extends StatelessWidget {
               ),
             ],
           ),
+          if ((ready, update?.route) case (true, final route?))
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: InferenceSourceBadge(route: route),
+            ),
           const SizedBox(height: 22),
           const Divider(height: 1, color: KaiweColors.line),
           const SizedBox(height: 20),
@@ -1336,7 +1311,11 @@ class _GeneratingStarState extends State<_GeneratingStar>
           child: Transform.scale(scale: pulse, child: child),
         );
       },
-      child: SvgPicture.asset(KaiweAssets.gemma, width: widget.size),
+      child: Icon(
+        Icons.auto_awesome,
+        size: widget.size,
+        color: KaiweColors.projectPurple,
+      ),
     );
   }
 }

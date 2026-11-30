@@ -50,21 +50,6 @@ android {
         versionName = flutter.versionName
     }
 
-    packaging {
-        jniLibs {
-            // These Qualcomm DSP payloads are optional NPU assets and are the
-            // only bundled libraries that are not 16 KB page aligned. Kaiwe's
-            // current local runtime selects GPU/CPU, so exclude them without
-            // removing the LiteRT-LM GPU or CPU engines.
-            excludes += setOf(
-                "**/libQnnHtpV73Skel.so",
-                "**/libQnnHtpV75Skel.so",
-                "**/libQnnHtpV79Skel.so",
-                "**/libQnnHtpV81Skel.so",
-            )
-        }
-    }
-
     signingConfigs {
         if (keystorePropertiesFile.exists()) {
             create("release") {

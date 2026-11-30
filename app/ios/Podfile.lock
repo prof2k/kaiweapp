@@ -1,33 +1,15 @@
 PODS:
   - Flutter (1.0.0)
-  - flutter_gemma_mediapipe (0.1.0):
-    - Flutter
-    - MediaPipeTasksGenAI (= 0.10.33)
-    - MediaPipeTasksGenAIC (= 0.10.33)
-  - MediaPipeTasksGenAI (0.10.33):
-    - MediaPipeTasksGenAIC (= 0.10.33)
-  - MediaPipeTasksGenAIC (0.10.33)
 
 DEPENDENCIES:
   - Flutter (from `Flutter`)
-  - flutter_gemma_mediapipe (from `.symlinks/plugins/flutter_gemma_mediapipe/ios`)
-
-SPEC REPOS:
-  trunk:
-    - MediaPipeTasksGenAI
-    - MediaPipeTasksGenAIC
 
 EXTERNAL SOURCES:
   Flutter:
     :path: Flutter
-  flutter_gemma_mediapipe:
-    :path: ".symlinks/plugins/flutter_gemma_mediapipe/ios"
 
 SPEC CHECKSUMS:
   Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
-  flutter_gemma_mediapipe: 4b7c676ab06a0ba2888e926885f451aec10847b2
-  MediaPipeTasksGenAI: 8eed8e6d03fe26d30c4205cb5295ec7b394432ad
-  MediaPipeTasksGenAIC: cb098ecea44e248efe8fe7e2f62b4cb0df781802
 
 PODFILE CHECKSUM: 16bcfcc2fa1ae4c80e166b3c67c50a682982859e
 

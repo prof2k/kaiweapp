@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kaiwe/domain/models/gemma_edit.dart';
-import 'package:kaiwe/shared/widgets/ask_gemma.dart';
+import 'package:kaiwe/domain/models/ai_edit.dart';
+import 'package:kaiwe/shared/widgets/ask_kaiwe_ai.dart';
 
 void main() {
-  testWidgets('GemmaEditPopup panel keeps structured actions embedded', (
+  testWidgets('KaiweAiEditPopup panel keeps structured actions embedded', (
     tester,
   ) async {
     var closed = false;
@@ -14,17 +14,17 @@ void main() {
           body: SizedBox(
             width: 420,
             height: 620,
-            child: GemmaEditPopup.panel(
-              target: const GemmaEditTarget(
-                kind: GemmaEditTargetKind.course,
+            child: KaiweAiEditPopup.panel(
+              target: const KaiweAiEditTarget(
+                kind: KaiweAiEditTargetKind.course,
                 label: 'Fractions',
               ),
               onClose: () => closed = true,
-              onSubmitted: (_, _) async => const GemmaEditResponse(
+              onSubmitted: (_, _, _) async => const KaiweAiEditResponse(
                 message: 'Choose a direction.',
                 editActions: [
-                  GemmaEditAction(
-                    type: GemmaEditActionType.askClarifyingQuestion,
+                  KaiweAiEditAction(
+                    type: KaiweAiEditActionType.askClarifyingQuestion,
                     question: 'Should this be simpler or more advanced?',
                     choices: ['Simpler', 'More advanced'],
                   ),
@@ -48,24 +48,24 @@ void main() {
     expect(closed, isTrue);
   });
 
-  testWidgets('GemmaEditPopup renders clarifying choices', (tester) async {
+  testWidgets('KaiweAiEditPopup renders clarifying choices', (tester) async {
     final submissions = <String>[];
     await tester.pumpWidget(
       _host(
-        onSubmitted: (instruction, _) async {
+        onSubmitted: (instruction, _, _) async {
           submissions.add(instruction);
           return submissions.length == 1
-              ? const GemmaEditResponse(
+              ? const KaiweAiEditResponse(
                   message: 'Which direction should I use?',
                   editActions: [
-                    GemmaEditAction(
-                      type: GemmaEditActionType.askClarifyingQuestion,
+                    KaiweAiEditAction(
+                      type: KaiweAiEditActionType.askClarifyingQuestion,
                       question: 'Should this be simpler or more advanced?',
                       choices: ['Simpler', 'More advanced'],
                     ),
                   ],
                 )
-              : const GemmaEditResponse(message: 'I will make it simpler.');
+              : const KaiweAiEditResponse(message: 'I will make it simpler.');
         },
       ),
     );
@@ -88,17 +88,17 @@ void main() {
     expect(submissions, ['Rewrite this.', 'Simpler']);
   });
 
-  testWidgets('GemmaEditPopup applies proposed edit card', (tester) async {
+  testWidgets('KaiweAiEditPopup applies proposed edit card', (tester) async {
     var applied = false;
     await tester.pumpWidget(
       _host(
-        onSubmitted: (_, _) async => const GemmaEditResponse(
-          message: 'Gemma proposed an edit.',
+        onSubmitted: (_, _, _) async => const KaiweAiEditResponse(
+          message: 'Kaiwe AI proposed an edit.',
           editActions: [
-            GemmaEditAction(
-              type: GemmaEditActionType.proposeEdit,
+            KaiweAiEditAction(
+              type: KaiweAiEditActionType.proposeEdit,
               targetId: 'fraction-highlight',
-              targetType: GemmaEditTargetType.block,
+              targetType: KaiweAiEditTargetType.block,
               originalText: 'A fraction is a part of a whole.',
               proposedText: 'A fraction names equal parts of one whole.',
               summary: 'Clarified the definition.',
@@ -124,40 +124,13 @@ void main() {
     expect(find.textContaining('Applied:'), findsOneWidget);
   });
 
-  testWidgets('GemmaEditPopup retries failed submissions before success', (
+  testWidgets('KaiweAiEditPopup shows retry button after submit failure', (
     tester,
   ) async {
     var attempts = 0;
     await tester.pumpWidget(
       _host(
-        onSubmitted: (_, _) async {
-          attempts += 1;
-          if (attempts < 3) {
-            throw Exception('temporary failure');
-          }
-          return const GemmaEditResponse(message: 'Done after retry.');
-        },
-      ),
-    );
-
-    await tester.enterText(find.byType(TextField), 'Try this.');
-    await tester.pump();
-    await tester.tap(find.byIcon(Icons.near_me));
-    await tester.pump(const Duration(milliseconds: 900));
-
-    expect(attempts, 3);
-    expect(find.text('I hit a snag. Trying again...'), findsOneWidget);
-    expect(find.text('Still working on it. Trying again...'), findsOneWidget);
-    expect(find.text('Done after retry.'), findsOneWidget);
-  });
-
-  testWidgets('GemmaEditPopup shows retry button after submit failure', (
-    tester,
-  ) async {
-    var attempts = 0;
-    await tester.pumpWidget(
-      _host(
-        onSubmitted: (_, _) async {
+        onSubmitted: (_, _, _) async {
           attempts += 1;
           throw Exception('temporary failure');
         },
@@ -169,33 +142,33 @@ void main() {
     await tester.tap(find.byIcon(Icons.near_me));
     await tester.pump(const Duration(milliseconds: 1500));
 
-    expect(attempts, 4);
+    expect(attempts, 1);
     expect(find.text('Retry'), findsOneWidget);
     expect(
-      find.textContaining('Gemma tried again 3 times but could not finish.'),
+      find.textContaining('Kaiwe AI could not finish this request. Try again.'),
       findsOneWidget,
     );
 
     await tester.tap(find.text('Retry'));
     await tester.pump(const Duration(milliseconds: 1500));
 
-    expect(attempts, 8);
+    expect(attempts, 2);
     expect(find.text('Retry'), findsOneWidget);
   });
 
-  testWidgets('GemmaEditPopup shows retry button after apply failure', (
+  testWidgets('KaiweAiEditPopup shows retry button after apply failure', (
     tester,
   ) async {
     var attempts = 0;
     await tester.pumpWidget(
       _host(
-        onSubmitted: (_, _) async => const GemmaEditResponse(
-          message: 'Gemma proposed an edit.',
+        onSubmitted: (_, _, _) async => const KaiweAiEditResponse(
+          message: 'Kaiwe AI proposed an edit.',
           editActions: [
-            GemmaEditAction(
-              type: GemmaEditActionType.proposeEdit,
+            KaiweAiEditAction(
+              type: KaiweAiEditActionType.proposeEdit,
               targetId: 'fraction-highlight',
-              targetType: GemmaEditTargetType.block,
+              targetType: KaiweAiEditTargetType.block,
               originalText: 'A fraction is a part of a whole.',
               proposedText: 'A fraction names equal parts of one whole.',
               summary: 'Clarified the definition.',
@@ -218,32 +191,30 @@ void main() {
     await tester.tap(find.text('Apply'));
     await tester.pump(const Duration(milliseconds: 1500));
 
-    expect(attempts, 4);
+    expect(attempts, 1);
     expect(find.text('Retry'), findsOneWidget);
     expect(
-      find.textContaining(
-        'Gemma tried again 3 times but could not apply the edit.',
-      ),
+      find.textContaining('Could not apply this edit. Try again.'),
       findsOneWidget,
     );
 
     await tester.tap(find.text('Retry'));
     await tester.pump(const Duration(milliseconds: 1500));
 
-    expect(attempts, 8);
+    expect(attempts, 2);
     expect(find.text('Retry'), findsOneWidget);
   });
 }
 
 Widget _host({
-  required Future<GemmaEditResponse> Function(String, String?) onSubmitted,
-  Future<void> Function(GemmaEditAction)? onApplyAction,
+  required KaiweAiContextSubmit onSubmitted,
+  Future<void> Function(KaiweAiEditAction)? onApplyAction,
 }) {
   return MaterialApp(
     home: Scaffold(
-      body: GemmaEditPopup(
-        target: const GemmaEditTarget(
-          kind: GemmaEditTargetKind.block,
+      body: KaiweAiEditPopup(
+        target: const KaiweAiEditTarget(
+          kind: KaiweAiEditTargetKind.block,
           label: 'Fractions',
           context: 'A fraction is a part of a whole.',
         ),

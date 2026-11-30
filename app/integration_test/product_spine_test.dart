@@ -197,7 +197,7 @@ class _ProductSpineInferenceClient implements InferenceClient {
   Future<bool> get isAvailable async => true;
 
   @override
-  InferenceRoute get route => InferenceRoute.openRouter;
+  InferenceRoute get route => InferenceRoute.firebaseAI;
 
   @override
   Future<InferenceResponse> complete(InferenceRequest request) async {
@@ -207,23 +207,25 @@ class _ProductSpineInferenceClient implements InferenceClient {
       'generate_submodule' => _submoduleResponse(request.prompt),
       _ => const <String, Object?>{},
     };
-    if (request.purpose == 'gemma_edit') {
+    if (request.purpose == 'ai_edit_course') {
       final targetId = _firstBlockId(request.context);
       return InferenceResponse(
         route: route,
         text: 'Updated the opening explanation.',
-        toolCalls: [
-          InferenceToolCall(
-            name: 'apply_edit',
-            arguments: <String, Object?>{
+        structured: {
+          'message': 'Updated the opening explanation.',
+          'summary': 'Used a concrete school-garden example.',
+          'actions': [
+            {
+              'action': 'apply_edit',
               'targetId': targetId,
               'targetType': 'block',
               'replacementText':
                   '## What Plants Need\n\nIn our school garden, sunlight, water, air, and healthy soil help plants grow.',
               'summary': 'Used a concrete school-garden example.',
             },
-          ),
-        ],
+          ],
+        },
       );
     }
     return InferenceResponse(
@@ -236,7 +238,7 @@ class _ProductSpineInferenceClient implements InferenceClient {
   static String _firstBlockId(Map<String, Object?> context) {
     final encodedCourse = context['courseJson'];
     if (encodedCourse is! String) {
-      throw StateError('Gemma edit request did not include courseJson.');
+      throw StateError('Kaiwe AI edit request did not include courseJson.');
     }
     final course = jsonDecode(encodedCourse) as Map<String, dynamic>;
     final lessons = course['lessons'] as List<dynamic>;

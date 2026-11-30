@@ -57,8 +57,7 @@ class LocalAppDataService {
       _packageRepository.clearLocalData,
       failedCategories,
     );
-    await _attempt('model preferences', () async {
-      _modelRuntimeSettingsRepository.clearSessionCloudApiKeys();
+    await _attempt('AI preferences', () async {
       await _modelRuntimeSettingsRepository.saveSettings(
         const ModelRuntimeSettings(),
       );

@@ -59,6 +59,6 @@ The release is ready only when:
 - `stapler` validates the notarization ticket.
 - Gatekeeper accepts the app on a clean Mac user account.
 - Opening a `.learn` file launches Kaiwe and imports the package.
-- A fresh install can save and clear an OpenRouter key in Settings.
-- The native product-spine integration test and the opt-in live OpenRouter smoke
-  pass for the release candidate source revision.
+- A fresh install shows on-device model status and can toggle cloud fallback.
+- The native product-spine test passes, and a configured build can generate a
+  course, answer a tutor question, and check a free-response answer.

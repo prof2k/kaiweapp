@@ -27,7 +27,7 @@ void main() {
           completedBlockIds: const {'block-a'},
           blockCorrectness: const {'block-a': true, 'block-b': false},
           blockAttemptCounts: const {'block-a': 2, 'block-b': 1},
-          gemmaHelpInteractions: 2,
+          aiHelpInteractions: 2,
           updatedAt: DateTime.utc(2026, 7, 13, 15, 20),
         ),
       },
@@ -119,7 +119,7 @@ void main() {
         'block-a': true,
         'block-b': false,
       });
-      expect(migrated.lessons['lesson-a']!.gemmaHelpInteractions, 2);
+      expect(migrated.lessons['lesson-a']!.aiHelpInteractions, 2);
       expect(migrated.lessons['lesson-b']!.completedBlockIds, {'block-c'});
       expect(migrated.lessons['lesson-b']!.blockCorrectness, {'block-c': true});
 

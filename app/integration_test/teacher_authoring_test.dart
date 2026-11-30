@@ -177,7 +177,7 @@ class _TeacherAuthoringInferenceClient implements InferenceClient {
   Future<bool> get isAvailable async => true;
 
   @override
-  InferenceRoute get route => InferenceRoute.openRouter;
+  InferenceRoute get route => InferenceRoute.firebaseAI;
 
   @override
   Future<InferenceResponse> complete(InferenceRequest request) {

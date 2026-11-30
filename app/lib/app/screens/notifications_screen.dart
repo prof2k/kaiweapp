@@ -14,8 +14,7 @@ class NotificationsScreen extends StatefulWidget {
 class _NotificationsScreenState extends State<NotificationsScreen> {
   final Set<String> _readNotificationIds = <String>{};
   bool _courseAlerts = true;
-  bool _modelAlerts = true;
-  bool _gemmaAlerts = true;
+  bool _kaiweAiAlerts = true;
 
   @override
   void initState() {
@@ -31,8 +30,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     setState(() {
       _courseAlerts =
           preferences.getBool('kaiwe.notifications.courses') ?? true;
-      _modelAlerts = preferences.getBool('kaiwe.notifications.models') ?? true;
-      _gemmaAlerts = preferences.getBool('kaiwe.notifications.gemma') ?? true;
+      _kaiweAiAlerts = preferences.getBool('kaiwe.notifications.gemma') ?? true;
       _readNotificationIds.addAll(
         preferences.getStringList('kaiwe.notifications.read') ?? const [],
       );
@@ -97,18 +95,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           );
           final settings = _NotificationSettings(
             courseAlerts: _courseAlerts,
-            modelAlerts: _modelAlerts,
-            gemmaAlerts: _gemmaAlerts,
+            kaiweAiAlerts: _kaiweAiAlerts,
             onCourseAlertsChanged: (value) {
               setState(() => _courseAlerts = value);
               _savePreference('kaiwe.notifications.courses', value);
             },
-            onModelAlertsChanged: (value) {
-              setState(() => _modelAlerts = value);
-              _savePreference('kaiwe.notifications.models', value);
-            },
-            onGemmaAlertsChanged: (value) {
-              setState(() => _gemmaAlerts = value);
+            onKaiweAiAlertsChanged: (value) {
+              setState(() => _kaiweAiAlerts = value);
               _savePreference('kaiwe.notifications.gemma', value);
             },
           );
@@ -280,19 +273,15 @@ class _NotificationTile extends StatelessWidget {
 class _NotificationSettings extends StatelessWidget {
   const _NotificationSettings({
     required this.courseAlerts,
-    required this.modelAlerts,
-    required this.gemmaAlerts,
+    required this.kaiweAiAlerts,
     required this.onCourseAlertsChanged,
-    required this.onModelAlertsChanged,
-    required this.onGemmaAlertsChanged,
+    required this.onKaiweAiAlertsChanged,
   });
 
   final bool courseAlerts;
-  final bool modelAlerts;
-  final bool gemmaAlerts;
+  final bool kaiweAiAlerts;
   final ValueChanged<bool> onCourseAlertsChanged;
-  final ValueChanged<bool> onModelAlertsChanged;
-  final ValueChanged<bool> onGemmaAlertsChanged;
+  final ValueChanged<bool> onKaiweAiAlertsChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -312,17 +301,10 @@ class _NotificationSettings extends StatelessWidget {
             ),
             const Divider(height: 1, color: KaiweColors.line),
             _SettingsSwitch(
-              title: 'Model downloads',
-              body: 'Download completion and model storage warnings.',
-              value: modelAlerts,
-              onChanged: onModelAlertsChanged,
-            ),
-            const Divider(height: 1, color: KaiweColors.line),
-            _SettingsSwitch(
-              title: 'Gemma edits',
+              title: 'Kaiwe AI edits',
               body: 'AI edit results and failed generation attempts.',
-              value: gemmaAlerts,
-              onChanged: onGemmaAlertsChanged,
+              value: kaiweAiAlerts,
+              onChanged: onKaiweAiAlertsChanged,
             ),
           ],
         ),
@@ -452,15 +434,6 @@ class _NotificationItem {
 
 const _notifications = <_NotificationItem>[
   _NotificationItem(
-    id: 'model-gemma-4b',
-    title: 'Gemma 4 E4B is ready for Cactus setup',
-    body:
-        'Use Settings to prepare the on-device model profile for Studio drafting.',
-    timeLabel: 'Today',
-    icon: Icons.memory_outlined,
-    color: KaiweColors.projectPurple,
-  ),
-  _NotificationItem(
     id: 'course-export',
     title: 'Fractions course can be exported',
     body: 'The latest draft has enough lesson structure for a .learn bundle.',
@@ -470,7 +443,7 @@ const _notifications = <_NotificationItem>[
   ),
   _NotificationItem(
     id: 'gemma-edit',
-    title: 'Gemma edit completed',
+    title: 'Kaiwe AI edit completed',
     body: 'The editor applied a small course update and kept the source notes.',
     timeLabel: '2 days ago',
     icon: Icons.auto_awesome,

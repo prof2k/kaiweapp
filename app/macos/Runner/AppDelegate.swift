@@ -17,9 +17,6 @@ class AppDelegate: FlutterAppDelegate {
   override func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.setActivationPolicy(.regular)
     NSApp.activate(ignoringOtherApps: true)
-    if ProcessInfo.processInfo.environment["KAIWE_GEMMA_SMOKE"] == "1" {
-      ProcessInfo.processInfo.disableAutomaticTermination("Kaiwe Gemma smoke test")
-    }
   }
   
   override func application(_ sender: NSApplication, openFile filename: String) -> Bool {
@@ -48,7 +45,7 @@ class AppDelegate: FlutterAppDelegate {
   }
 
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-    return ProcessInfo.processInfo.environment["KAIWE_GEMMA_SMOKE"] != "1"
+    return true
   }
 
   override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {

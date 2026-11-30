@@ -1,118 +1,85 @@
-import 'dart:convert';
 import 'dart:io';
 
 import '../../domain/models/ai_edit_action.dart';
-import '../../domain/models/gemma_edit.dart';
+import '../../domain/models/ai_edit.dart';
 import '../../domain/models/learn_package.dart';
 import '../../domain/services/ai_context_builder.dart';
 import '../../domain/services/learn_codec.dart';
-import '../debug/generation_debug_log.dart';
 import '../inference/inference_client.dart';
 import '../inference/inference_router.dart';
 import '../prompts/prompt_templates.dart';
-import 'gemma_edit_tool_registry.dart';
+import 'ai_edit_schema.dart';
 
-class GemmaEditControllerResult {
-  const GemmaEditControllerResult({
-    required this.response,
-    required this.route,
-    required this.mode,
-  });
-
-  final GemmaEditResponse response;
-  final InferenceRoute route;
-  final String mode;
-}
-
-class GemmaEditController {
-  const GemmaEditController({
+class KaiweAiEditController {
+  const KaiweAiEditController({
     required InferenceRouter router,
     AiContextBuilder contextBuilder = const AiContextBuilder(),
-    GemmaEditToolRegistry toolRegistry = const GemmaEditToolRegistry(),
+    AiEditSchema toolRegistry = const AiEditSchema(),
   }) : _router = router,
        _contextBuilder = contextBuilder,
        _toolRegistry = toolRegistry;
 
   final InferenceRouter _router;
   final AiContextBuilder _contextBuilder;
-  final GemmaEditToolRegistry _toolRegistry;
+  final AiEditSchema _toolRegistry;
   static const _codec = LearnCodec();
 
-  Future<GemmaEditControllerResult> edit({
+  Future<KaiweAiEditResponse> edit({
     required LearnPackage package,
     required String instruction,
-    GemmaEditTarget? target,
+    KaiweAiEditTarget? target,
     String? audioAssetPath,
+    InferenceCancellationToken? cancellationToken,
   }) async {
     final attachments = await _audioAttachments(audioAssetPath);
-    final request = _requestFor(
-      package: package,
-      instruction: instruction,
-      target: target,
-      audioAssetPath: audioAssetPath,
-      attachments: attachments,
-      useTools: true,
+    final focused =
+        target != null && target.kind != KaiweAiEditTargetKind.course;
+    final response = await _router.complete(
+      InferenceRequest(
+        systemPrompt: PromptTemplates.editCourse,
+        prompt: '${_editPrompt(target)}\n\nTeacher instruction: $instruction',
+        audioAssetPath: audioAssetPath,
+        attachments: attachments,
+        context: _contextFor(package, target),
+        expectedSchema: _toolRegistry.fallbackSchema,
+        validateStructured: (value) => _isValidResponse(value, package, target),
+        purpose: focused ? 'ai_edit' : 'ai_edit_course',
+        maxOutputTokens: focused ? null : 2048,
+        cancellationToken: cancellationToken,
+      ),
     );
-    try {
-      final response = await _router.complete(request);
-      final normalized = _responseFromInference(
-        response,
-        package: package,
-        target: target,
-      );
-      return GemmaEditControllerResult(
-        response: normalized,
-        route: response.route,
-        mode: response.toolCalls.isEmpty ? 'fallback_json' : 'tool_calls',
-      );
-    } on InferenceUnavailableException catch (error) {
-      GenerationDebugLog.error(
-        '[GemmaEdit]',
-        'tool-capable edit request failed; retrying fallback schema',
-        error,
-        null,
-      );
-      final fallbackResponse = await _router.complete(
-        _requestFor(
-          package: package,
-          instruction: instruction,
-          target: target,
-          audioAssetPath: audioAssetPath,
-          attachments: attachments,
-          useTools: false,
-        ),
-      );
-      return GemmaEditControllerResult(
-        response: _responseFromInference(
-          fallbackResponse,
-          package: package,
-          target: target,
-        ),
-        route: fallbackResponse.route,
-        mode: 'fallback_json',
-      );
-    }
+    return _responseFromInference(response, package: package, target: target);
   }
 
-  InferenceRequest _requestFor({
-    required LearnPackage package,
-    required String instruction,
-    required GemmaEditTarget? target,
-    required String? audioAssetPath,
-    required List<InferenceAttachment> attachments,
-    required bool useTools,
-  }) {
-    return InferenceRequest(
-      systemPrompt: PromptTemplates.editCourse,
-      prompt: instruction,
-      audioAssetPath: audioAssetPath,
-      attachments: attachments,
-      context: _contextFor(package, target),
-      expectedSchema: _toolRegistry.fallbackSchema,
-      tools: useTools ? _toolRegistry.tools : const [],
-      toolChoice: useTools ? 'auto' : null,
-      purpose: 'gemma_edit',
-    );
+  bool _isValidResponse(
+    Map<String, Object?> value,
+    LearnPackage package,
+    KaiweAiEditTarget? target,
+  ) {
+    final message = value['message'];
+    final actions = value['actions'];
+    if (message is! String || message.trim().isEmpty) return false;
+    if (value['summary'] != null && value['summary'] is! String) return false;
+    if (actions is! List || actions.isEmpty) return false;
+    try {
+      final edits = _actionsFromStructured(value);
+      return edits.length == actions.length &&
+          edits.every(
+            (action) =>
+                action.safeError == null &&
+                _isValidTarget(
+                  _enrichAction(action, package, target),
+                  package,
+                  target,
+                ) &&
+                (action.type != KaiweAiEditActionType.applyEdit ||
+                    action.replacementText.trim().isNotEmpty) &&
+                (action.type != KaiweAiEditActionType.proposeEdit ||
+                    action.canApplyProposal),
+          );
+    } on TypeError {
+      return false;
+    }
   }
 
   Future<List<InferenceAttachment>> _audioAttachments(String? audioPath) async {
@@ -148,28 +115,33 @@ class GemmaEditController {
 
   Map<String, Object?> _contextFor(
     LearnPackage package,
-    GemmaEditTarget? target,
+    KaiweAiEditTarget? target,
   ) {
+    if (target != null && target.kind != KaiweAiEditTargetKind.course) {
+      return {
+        'courseTitle': package.course.title,
+        'subject': package.course.subject,
+        'grade': package.course.grade,
+        'contextualTarget': target.kind == KaiweAiEditTargetKind.selection
+            ? {
+                'kind': 'selection',
+                'label': target.label,
+                'lessonId': target.lessonId,
+                'blockId': target.blockId,
+                'selectedText': target.selectedText,
+              }
+            : target.toJson(),
+      };
+    }
     return {
-      'editPrompt': _editPrompt(target),
-      'courseId': package.course.id,
-      'title': package.course.title,
-      'target': target?.toJson(),
-      'aiContext': _contextBuilder.buildStudioContext(
-        package,
-        activeLessonId: target?.lessonId,
-        activeBlockId: target?.blockId,
-        contextualTarget: target?.toJson(),
-      ),
+      'aiContext': _contextBuilder.buildStudioContext(package),
       'courseJson': _codec.encodeCourse(package.course),
-      'availableActions': [for (final tool in _toolRegistry.tools) tool.name],
-      'responseShape': _toolRegistry.fallbackSchema,
     };
   }
 
-  String _editPrompt(GemmaEditTarget? target) {
+  String _editPrompt(KaiweAiEditTarget? target) {
     final base =
-        'Choose exactly one Kaiwe edit action. Prefer tool calls when available. If tool calls are unavailable, return JSON matching responseShape. Use lessonNotes as global source context, activeLesson as the current lesson/submodule, and contextualTarget as the exact focus area. Do not expose ids or JSON to the teacher. Only mutate when the teacher clearly asks for a change. For feedback, clarification, or questions, use reply_to_user, ask_clarifying_question, propose_edit, or no_action. For edits, use target ids from editableTargets or contextualTarget.markdownBlocks and keep the change scoped.';
+        'Choose exactly one Kaiwe edit action. Return JSON matching the response schema. Use the supplied course context and treat contextualTarget as the exact focus area. Do not expose ids or JSON to the teacher. Only mutate when the teacher clearly asks for a change. For feedback, clarification, or questions, use reply_to_user, ask_clarifying_question, propose_edit, or no_action. For edits, use target ids from editableTargets or contextualTarget.markdownBlocks and keep the change scoped.';
     if (target == null) return base;
     return [
       base,
@@ -177,65 +149,50 @@ class GemmaEditController {
       if (target.lessonId != null) 'Active lesson id: ${target.lessonId}.',
       if (target.blockId != null) 'Active block id: ${target.blockId}.',
       if (target.selectedText != null)
-        'Selected text must be edited only through its selection range unless you intentionally target a markdown block id.',
+        'For a rewrite of selected text, use apply_edit or propose_edit with targetType selection. Return only the replacement for that selection.',
     ].join(' ');
   }
 
-  GemmaEditResponse _responseFromInference(
+  KaiweAiEditResponse _responseFromInference(
     InferenceResponse response, {
     required LearnPackage package,
-    required GemmaEditTarget? target,
+    required KaiweAiEditTarget? target,
   }) {
-    final editActions = response.toolCalls.isNotEmpty
-        ? [
-            for (final call in response.toolCalls)
-              _toolRegistry.actionFromToolCall(call),
-          ]
-        : _actionsFromStructured(response.structured);
-    final normalizedActions = editActions.isEmpty
-        ? _legacyActionsFromStructured(response.structured)
-        : _aiActionsFromGemmaActions(editActions, package, target);
-    if (response.toolCalls.isEmpty && response.structured.isEmpty) {
+    if (response.structured.isEmpty) {
       throw const InferenceUnavailableException(
-        'Gemma did not return a valid edit action.',
+        'Kaiwe AI did not return a valid edit action. Try again.',
       );
     }
+    final editActions = _actionsFromStructured(response.structured);
+    final normalizedActions = editActions.isEmpty
+        ? _legacyActionsFromStructured(response.structured)
+        : _aiActionsFromKaiweAiActions(editActions, package, target);
     final message = _messageFor(response, editActions, normalizedActions);
     final summary = response.structured['summary'] as String?;
 
-    for (final action in editActions) {
-      GenerationDebugLog.gemma('edit action normalized', {
-        'source': response.toolCalls.isEmpty ? 'fallback_json' : 'tool_calls',
-        'action': action.type.name,
-        'targetId': action.targetId,
-        'targetType': action.targetType.name,
-        'mutating': action.isMutating,
-        'safeError': action.safeError,
-      });
-    }
-
     if (message.trim().isEmpty && normalizedActions.isEmpty) {
       throw const InferenceUnavailableException(
-        'Gemma did not return a valid edit action.',
+        'Kaiwe AI did not return a valid edit action.',
       );
     }
 
-    return GemmaEditResponse(
+    return KaiweAiEditResponse(
       message: message,
       summary: summary,
       actions: normalizedActions,
       editActions: editActions,
+      route: response.route,
     );
   }
 
-  List<GemmaEditAction> _actionsFromStructured(Map<String, Object?> json) {
+  List<KaiweAiEditAction> _actionsFromStructured(Map<String, Object?> json) {
     final rawActions = json['actions'];
     if (rawActions is! List) return const [];
-    final actions = <GemmaEditAction>[];
+    final actions = <KaiweAiEditAction>[];
     for (final rawAction in rawActions) {
       if (rawAction is Map) {
         final actionJson = Map<String, Object?>.from(rawAction);
-        if (_looksLikeGemmaEditAction(actionJson)) {
+        if (_looksLikeKaiweAiEditAction(actionJson)) {
           actions.add(_toolRegistry.actionFromJson(actionJson));
         }
       }
@@ -243,10 +200,10 @@ class GemmaEditController {
     return actions;
   }
 
-  bool _looksLikeGemmaEditAction(Map<String, Object?> json) {
+  bool _looksLikeKaiweAiEditAction(Map<String, Object?> json) {
     final action = json['action'] as String?;
     final type = json['type'] as String?;
-    const gemmaActionNames = {
+    const kaiweAiActionNames = {
       'reply_to_user',
       'ask_clarifying_question',
       'propose_edit',
@@ -257,8 +214,8 @@ class GemmaEditController {
       'create_quiz',
       'no_action',
     };
-    return (action != null && gemmaActionNames.contains(action)) ||
-        (type != null && gemmaActionNames.contains(type));
+    return (action != null && kaiweAiActionNames.contains(action)) ||
+        (type != null && kaiweAiActionNames.contains(type));
   }
 
   List<AiEditAction> _legacyActionsFromStructured(Map<String, Object?> json) {
@@ -281,22 +238,16 @@ class GemmaEditController {
     return parsedActions;
   }
 
-  List<AiEditAction> _aiActionsFromGemmaActions(
-    List<GemmaEditAction> editActions,
+  List<AiEditAction> _aiActionsFromKaiweAiActions(
+    List<KaiweAiEditAction> editActions,
     LearnPackage package,
-    GemmaEditTarget? target,
+    KaiweAiEditTarget? target,
   ) {
     final actions = <AiEditAction>[];
     for (final action in editActions) {
       if (!action.isMutating) continue;
       final enriched = _enrichAction(action, package, target);
       if (!_isValidTarget(enriched, package, target)) {
-        GenerationDebugLog.gemma('edit action rejected', {
-          'action': action.type.name,
-          'targetId': action.targetId,
-          'targetType': action.targetType.name,
-          'reason': 'target_not_found',
-        });
         continue;
       }
       final aiAction = enriched.toAiEditAction(
@@ -310,22 +261,22 @@ class GemmaEditController {
     return actions;
   }
 
-  GemmaEditAction _enrichAction(
-    GemmaEditAction action,
+  KaiweAiEditAction _enrichAction(
+    KaiweAiEditAction action,
     LearnPackage package,
-    GemmaEditTarget? target,
+    KaiweAiEditTarget? target,
   ) {
-    if (action.type == GemmaEditActionType.applyEdit &&
-        action.targetType == GemmaEditTargetType.block &&
+    if (action.type == KaiweAiEditActionType.applyEdit &&
+        action.targetType == KaiweAiEditTargetType.block &&
         action.targetId.trim().isEmpty &&
-        target?.kind == GemmaEditTargetKind.block &&
+        target?.kind == KaiweAiEditTargetKind.block &&
         _hasBlock(package, target?.blockId ?? '')) {
       return _copyAction(action, targetId: target!.blockId);
     }
-    if (action.type == GemmaEditActionType.updateQuiz) {
+    if (action.type == KaiweAiEditActionType.updateQuiz) {
       final blockId = _quizBlockIdForTarget(package, action.quizId);
       if (blockId != null && blockId != action.quizId) {
-        return GemmaEditAction(
+        return KaiweAiEditAction(
           type: action.type,
           targetId: action.targetId,
           targetType: action.targetType,
@@ -340,12 +291,12 @@ class GemmaEditController {
         );
       }
     }
-    if (action.type == GemmaEditActionType.insertAfter &&
+    if (action.type == KaiweAiEditActionType.insertAfter &&
         action.lessonId.trim().isEmpty) {
       final lessonId =
           _lessonIdForTarget(package, action.targetId) ?? target?.lessonId;
       if (lessonId != null && lessonId.trim().isNotEmpty) {
-        return GemmaEditAction(
+        return KaiweAiEditAction(
           type: action.type,
           targetId: action.targetId,
           targetType: action.targetType,
@@ -359,11 +310,11 @@ class GemmaEditController {
     return action;
   }
 
-  GemmaEditAction _copyAction(
-    GemmaEditAction action, {
+  KaiweAiEditAction _copyAction(
+    KaiweAiEditAction action, {
     required String? targetId,
   }) {
-    return GemmaEditAction(
+    return KaiweAiEditAction(
       type: action.type,
       message: action.message,
       uiVariant: action.uiVariant,
@@ -392,28 +343,28 @@ class GemmaEditController {
   }
 
   bool _isValidTarget(
-    GemmaEditAction action,
+    KaiweAiEditAction action,
     LearnPackage package,
-    GemmaEditTarget? target,
+    KaiweAiEditTarget? target,
   ) {
     return switch (action.type) {
-      GemmaEditActionType.applyEdit =>
-        action.targetType == GemmaEditTargetType.selection
-            ? target?.kind == GemmaEditTargetKind.selection &&
+      KaiweAiEditActionType.applyEdit =>
+        action.targetType == KaiweAiEditTargetType.selection
+            ? target?.kind == KaiweAiEditTargetKind.selection &&
                   (action.targetId.isEmpty ||
                       action.targetId == target?.blockId)
             : _hasBlock(package, action.targetId),
-      GemmaEditActionType.insertAfter =>
+      KaiweAiEditActionType.insertAfter =>
         action.targetId.isEmpty ||
             _hasBlock(package, action.targetId) ||
             _hasLesson(package, action.targetId),
-      GemmaEditActionType.appendToSection => _hasLesson(
+      KaiweAiEditActionType.appendToSection => _hasLesson(
         package,
         action.sectionId,
       ),
-      GemmaEditActionType.updateQuiz =>
+      KaiweAiEditActionType.updateQuiz =>
         _quizBlockIdForTarget(package, action.quizId) != null,
-      GemmaEditActionType.createQuiz =>
+      KaiweAiEditActionType.createQuiz =>
         _hasLesson(package, action.lessonId) ||
             (action.lessonId.isEmpty && target?.lessonId != null),
       _ => true,
@@ -458,7 +409,7 @@ class GemmaEditController {
 
   String _messageFor(
     InferenceResponse response,
-    List<GemmaEditAction> editActions,
+    List<KaiweAiEditAction> editActions,
     List<AiEditAction> aiActions,
   ) {
     final structuredMessage = response.structured['message'] as String?;
@@ -471,14 +422,5 @@ class GemmaEditController {
     if (response.text.trim().isNotEmpty) return response.text.trim();
     if (aiActions.isNotEmpty) return aiActions.first.summary;
     return '';
-  }
-
-  String debugContextPreview({
-    required LearnPackage package,
-    required GemmaEditTarget? target,
-  }) {
-    return const JsonEncoder.withIndent(
-      '  ',
-    ).convert(_contextFor(package, target));
   }
 }

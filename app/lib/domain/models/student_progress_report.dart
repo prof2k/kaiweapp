@@ -17,7 +17,7 @@ class StudentProgressReport {
     required this.totalPracticeBlocks,
     required this.completedPracticeBlocks,
     required this.waivedPracticeBlocks,
-    required this.gemmaHelpInteractions,
+    required this.aiHelpInteractions,
     required this.lessons,
   });
 
@@ -38,7 +38,7 @@ class StudentProgressReport {
   final int totalPracticeBlocks;
   final int completedPracticeBlocks;
   final int waivedPracticeBlocks;
-  final int gemmaHelpInteractions;
+  final int aiHelpInteractions;
   final List<StudentLessonProgressReport> lessons;
 
   int get totalQuizzes =>
@@ -67,7 +67,7 @@ class StudentLessonProgressReport {
     required this.completedPracticeBlocks,
     required this.waivedPracticeBlocks,
     required this.correctPracticeBlocks,
-    required this.gemmaHelpInteractions,
+    required this.aiHelpInteractions,
     required this.lastRecordedActivityAt,
     required this.quizzes,
   });
@@ -80,7 +80,7 @@ class StudentLessonProgressReport {
   final int completedPracticeBlocks;
   final int waivedPracticeBlocks;
   final int correctPracticeBlocks;
-  final int gemmaHelpInteractions;
+  final int aiHelpInteractions;
   final DateTime? lastRecordedActivityAt;
   final List<StudentQuizProgressReport> quizzes;
 }

@@ -195,11 +195,7 @@ final _darkClickOverlay = WidgetStateProperty.resolveWith<Color?>((states) {
   return null;
 });
 
-const _notificationIds = <String>[
-  'model-gemma-4b',
-  'course-export',
-  'gemma-edit',
-];
+const _notificationIds = <String>['course-export', 'gemma-edit'];
 
 Future<int> _unreadNotificationCount() async {
   final preferences = await SharedPreferences.getInstance();

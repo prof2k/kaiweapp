@@ -445,7 +445,7 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
           curriculum: curriculum,
           language: 'English',
           overview:
-              'No generated lesson notes yet. Use Review Notes to ask Gemma to build the course.',
+              'No generated lesson notes yet. Use Review Notes to ask Kaiwe AI to build the course.',
           objectives: const [],
           lessons: const [],
           masteryRule: const MasteryRule(

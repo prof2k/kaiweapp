@@ -1,153 +1,182 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kaiwe/ai/inference/apple_inference_client.dart';
 import 'package:kaiwe/ai/inference/inference_client.dart';
+import 'package:kaiwe/ai/inference/inference_policy.dart';
+
+const _tutor = InferenceRequest(
+  systemPrompt: 'Help with a lesson.',
+  prompt: 'Explain halves.',
+  purpose: 'student_tutor',
+);
 
 void main() {
-  const request = InferenceRequest(
-    systemPrompt: '',
-    prompt: 'Explain gravity.',
-  );
+  late _Model local;
+  late _Model cloud;
+  late bool allowCloud;
+  late AppleInferenceClient client;
+
+  setUp(() {
+    local = _Model(InferenceRoute.appleFoundationModels);
+    cloud = _Model(InferenceRoute.firebaseAI);
+    allowCloud = true;
+    client = AppleInferenceClient(
+      systemModel: local,
+      cloudModel: cloud,
+      allowCloud: () => allowCloud,
+    );
+  });
 
   test(
-    'keeps supported requests on Apple Intelligence when cloud is allowed',
+    'short tutor, assessment, and edit requests prefer the device',
     () async {
-      final client = AppleInferenceClient(
-        systemModel: const _Model(InferenceRoute.appleFoundationModels),
-        downloadedModel: const _Model(InferenceRoute.liteRtLmLocal),
-        cloudModel: const _Model(InferenceRoute.firebaseAI),
-      );
-
-      expect(
-        (await client.complete(request)).route,
-        InferenceRoute.appleFoundationModels,
-      );
-      expect(
-        (await client.completeStream(request).last).route,
-        InferenceRoute.appleFoundationModels,
-      );
+      for (final purpose in ['student_tutor', 'tutor_assessment', 'ai_edit']) {
+        final result = await client.complete(
+          InferenceRequest(
+            systemPrompt: 'Help with a lesson.',
+            prompt: 'Explain halves.',
+            purpose: purpose,
+          ),
+        );
+        expect(result.route.label, 'On-device');
+      }
+      expect(cloud.calls, 0);
     },
   );
 
-  test(
-    'uses downloaded Gemma for media unsupported by the system model',
-    () async {
-      final client = AppleInferenceClient(
-        systemModel: const _Model(InferenceRoute.appleFoundationModels),
-        downloadedModel: const _Model(InferenceRoute.liteRtLmLocal),
-        cloudModel: const _Model(InferenceRoute.firebaseAI),
-      );
+  test('cloud-only tasks route directly to Firebase', () async {
+    final requests = [
+      const InferenceRequest(
+        systemPrompt: 'Design a course.',
+        prompt: 'Generate a lesson plan.',
+        purpose: 'generate_lesson_plan',
+      ),
+      const InferenceRequest(
+        systemPrompt: 'Help with a lesson.',
+        prompt: 'Describe this image.',
+        purpose: 'student_tutor',
+        attachments: [
+          InferenceAttachment(
+            name: 'photo.jpg',
+            mimeType: 'image/jpeg',
+            bytes: [1],
+          ),
+        ],
+      ),
+      InferenceRequest(
+        systemPrompt: 'Help with a lesson.',
+        prompt: 'Explain halves.',
+        purpose: 'student_tutor',
+        context: {'lesson': List.filled(9000, 'x').join()},
+      ),
+    ];
+    for (final request in requests) {
+      final result = await client.complete(request);
+      expect(result.route.label, 'Cloud');
+    }
+    expect(local.calls, 0);
+  });
 
-      final result = await client.complete(
-        const InferenceRequest(
-          systemPrompt: '',
-          prompt: 'Describe the image.',
-          attachments: [
-            InferenceAttachment(
-              name: 'image.png',
-              mimeType: 'image/png',
-              bytes: [0],
-            ),
-          ],
+  test(
+    'cloud disabled blocks cloud-only work and preserves local tutoring',
+    () async {
+      allowCloud = false;
+      await expectLater(
+        client.complete(
+          const InferenceRequest(
+            systemPrompt: 'Design a course.',
+            prompt: 'Generate a lesson plan.',
+            purpose: 'generate_lesson_plan',
+          ),
+        ),
+        throwsA(
+          isA<InferenceUnavailableException>().having(
+            (error) => error.message,
+            'message',
+            cloudRequiredMessage,
+          ),
         ),
       );
-      expect(result.route, InferenceRoute.liteRtLmLocal);
+      expect((await client.complete(_tutor)).route, local.route);
+      expect(cloud.calls, 0);
     },
   );
 
-  test(
-    'falls back to Firebase only while cloud is available and permitted',
-    () async {
-      var allowCloud = false;
-      final client = AppleInferenceClient(
-        systemModel: const _Model(
-          InferenceRoute.appleFoundationModels,
-          fails: true,
-        ),
-        downloadedModel: _Model(
-          InferenceRoute.liteRtLmLocal,
-          available: () => false,
-        ),
-        cloudModel: _Model(
-          InferenceRoute.firebaseAI,
-          available: () => allowCloud,
-        ),
-      );
+  test('unavailable or failing local model falls back once', () async {
+    local.available = false;
+    expect((await client.complete(_tutor)).route, cloud.route);
+    expect(local.calls, 0);
 
+    local.available = true;
+    local.error = const InferenceUnavailableException('The model is busy.');
+    expect((await client.complete(_tutor)).route, cloud.route);
+    expect(local.calls, 1);
+    expect(cloud.calls, 2);
+  });
+
+  test(
+    'invalid local structured output retries in the cloud only once',
+    () async {
+      cloud.data = {'correct': true};
+      final request = InferenceRequest(
+        systemPrompt: 'Check a response.',
+        prompt: 'One half.',
+        purpose: 'tutor_assessment',
+        expectedSchema: const {'schema': {}},
+        validateStructured: (data) => data['correct'] is bool,
+      );
+      final chunks = await client.completeStream(request).toList();
+      expect(chunks.single.route, cloud.route);
+      expect(chunks.single.structured, {'correct': true});
+      expect(local.calls, 1);
+      expect(cloud.calls, 1);
+
+      allowCloud = false;
       await expectLater(
         client.complete(request),
-        throwsA(isA<InferenceUnavailableException>()),
+        throwsA(isA<InvalidInferenceResponseException>()),
       );
-      allowCloud = true;
-      expect((await client.complete(request)).route, InferenceRoute.firebaseAI);
-      expect(
-        (await client.completeStream(request).last).route,
-        InferenceRoute.firebaseAI,
-      );
+      expect(cloud.calls, 1);
     },
   );
 
-  test(
-    'surfaces an interrupted stream instead of mixing model responses',
-    () async {
-      final client = AppleInferenceClient(
-        systemModel: const _Model(
-          InferenceRoute.appleFoundationModels,
-          fails: true,
-          startsStreamingBeforeFailure: true,
-        ),
-        downloadedModel: const _Model(InferenceRoute.liteRtLmLocal),
-        cloudModel: const _Model(InferenceRoute.firebaseAI),
-      );
-
-      await expectLater(
-        client.completeStream(request),
-        emitsInOrder([
-          isA<InferenceStreamChunk>().having(
-            (chunk) => chunk.route,
-            'route',
-            InferenceRoute.appleFoundationModels,
-          ),
-          emitsError(isA<InferenceUnavailableException>()),
-          emitsDone,
-        ]),
-      );
-    },
-  );
+  test('cancellation never triggers cloud fallback', () async {
+    local.error = const InferenceCancelledException('Stopped.');
+    await expectLater(
+      client.complete(_tutor),
+      throwsA(isA<InferenceCancelledException>()),
+    );
+    expect(cloud.calls, 0);
+  });
 }
 
 class _Model implements InferenceClient {
-  const _Model(
-    this.route, {
-    this.available,
-    this.fails = false,
-    this.startsStreamingBeforeFailure = false,
-  });
+  _Model(this.route);
 
   @override
   final InferenceRoute route;
-  final bool Function()? available;
-  final bool fails;
-  final bool startsStreamingBeforeFailure;
+  bool available = true;
+  Exception? error;
+  int calls = 0;
+  Map<String, Object?> data = const {};
 
   @override
-  Future<bool> get isAvailable async => available?.call() ?? true;
+  Future<bool> get isAvailable async => available;
 
   @override
   Future<InferenceResponse> complete(InferenceRequest request) async {
-    if (fails) throw const InferenceUnavailableException('Model unavailable.');
-    return InferenceResponse(route: route, text: 'Response');
+    calls++;
+    if (error case final failure?) throw failure;
+    return InferenceResponse(route: route, text: 'A result.', structured: data);
   }
 
   @override
   Stream<InferenceStreamChunk> completeStream(InferenceRequest request) async* {
-    if (!fails || startsStreamingBeforeFailure) {
-      yield InferenceStreamChunk(
-        route: route,
-        textDelta: 'Response',
-        accumulatedText: 'Response',
-        done: !fails,
-      );
-    }
-    if (fails) throw const InferenceUnavailableException('Model unavailable.');
+    final result = await complete(request);
+    yield InferenceStreamChunk(
+      route: route,
+      textDelta: result.text,
+      accumulatedText: result.text,
+      done: true,
+    );
   }
 }

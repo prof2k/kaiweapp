@@ -23,7 +23,6 @@ class KaiweAssets {
   static const textCapture = 'assets/icons/text-capture.svg';
   static const highlight = 'assets/icons/highlight.svg';
   static const hint = 'assets/icons/hint-bulb.svg';
-  static const gemma = 'assets/icons/gemma-color.svg';
   static const aiGradient = 'assets/icons/gradient-ai.png';
   static const maths = 'assets/icons/019-ruler 1.svg';
   static const mathsSmall = 'assets/icons/019-ruler 2.svg';

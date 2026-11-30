@@ -44,11 +44,7 @@ void main() {
         ),
       }),
       modelRuntimeSettingsStore: MemoryModelRuntimeSettingsStore(
-        const ModelRuntimeSettings(
-          provider: ModelProvider.openRouter,
-          selectedModelId: 'cloud-model',
-          openRouterApiKey: 'sk-or-private-value',
-        ),
+        const ModelRuntimeSettings(allowFirebaseCloudInference: true),
       ),
     );
 
@@ -56,18 +52,19 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('header:settings')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Cloud inference'), findsOneWidget);
+    expect(find.text('Allow cloud fallback'), findsOneWidget);
     expect(
-      find.textContaining(
-        'Kaiwe sends submitted teacher or learner text',
-      ),
+      find.textContaining('Firebase receives the text and attachments'),
       findsOneWidget,
     );
-    expect(find.text('Local inference'), findsOneWidget);
-    expect(
-      find.textContaining('not sent to a cloud model provider'),
-      findsOneWidget,
-    );
+    final cloudSwitch = find.byKey(const ValueKey('settings:allow-cloud'));
+    expect(tester.widget<SwitchListTile>(cloudSwitch).value, isTrue);
+    await tester.tap(cloudSwitch);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(cloudSwitch).value, isFalse);
+    await tester.tap(cloudSwitch);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(cloudSwitch).value, isTrue);
 
     final deleteControl = find.byKey(
       const ValueKey('settings:delete-local-data'),
@@ -116,12 +113,11 @@ void main() {
       1,
     );
     expect(
-      services.modelRuntimeSettingsRepository.settings.provider,
-      ModelProvider.auto,
-    );
-    expect(
-      services.modelRuntimeSettingsRepository.settings.openRouterApiKey,
-      isEmpty,
+      services
+          .modelRuntimeSettingsRepository
+          .settings
+          .allowFirebaseCloudInference,
+      isFalse,
     );
     expect(services.userProfileRepository.profile?.displayName, 'Nene Ade');
     expect(find.textContaining('Local app data deleted.'), findsOneWidget);

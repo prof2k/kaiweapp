@@ -19,7 +19,7 @@ class _EditWorkspace extends StatefulWidget {
     required this.onStepChanged,
     required this.onStepCompleted,
     required this.onModuleProgressChanged,
-    required this.onContextualGemma,
+    required this.onContextualKaiweAi,
     required this.step1Key,
     required this.step2Key,
     required this.step3Key,
@@ -62,12 +62,13 @@ class _EditWorkspace extends StatefulWidget {
     required bool completedAllModules,
   })
   onModuleProgressChanged;
-  final Future<GemmaEditResponse> Function(
-    GemmaEditTarget target,
+  final Future<KaiweAiEditResponse> Function(
+    KaiweAiEditTarget target,
     String instruction,
     String? audioPath,
+    InferenceCancellationToken cancellationToken,
   )
-  onContextualGemma;
+  onContextualKaiweAi;
   final GlobalKey step1Key;
   final GlobalKey step2Key;
   final GlobalKey step3Key;
@@ -86,6 +87,7 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
   bool _generatingCourse = false;
   bool _reviewCompleted = false;
   String? _generationError;
+  InferenceRoute? _lessonPlanRoute;
   CourseLessonPlan? _generatedLessonPlan;
   LessonDraft? _lessonPlanDocument;
   bool _preserveExistingLessons = false;
@@ -214,9 +216,6 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
 
   Future<void> _handleReviewNext() async {
     if (_generatingCourse) {
-      GenerationDebugLog.state('lesson plan generation skipped duplicate', {
-        'mounted': mounted,
-      });
       return;
     }
     if (_generatedLessonPlan != null && _lessonPlanDocument != null) {
@@ -227,12 +226,6 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
       setState(() => _reviewCompleted = false);
       widget.onLessonPlanRecoveryStarted();
     }
-    GenerationDebugLog.generation('lesson plan generation start', {
-      'phase': 'reviewNotes',
-      'sourceCount': _sources.length,
-      'attachmentCount': _sourceAttachments().length,
-      'mounted': mounted,
-    });
     setState(() {
       _generatingCourse = true;
       _generationError = null;
@@ -241,34 +234,14 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
     try {
       await widget.onLessonPlanStatusChanged(DraftLessonPlanStatus.generating);
       CourseLessonPlan? lessonPlan;
-      var updateCount = 0;
       await for (final update in widget.onGenerateLessonPlan(
         _sourceMaterial(),
         _sourceAttachments(),
       )) {
-        updateCount++;
         if (!mounted) {
-          GenerationDebugLog.state('lesson plan state update skipped', {
-            'reason': 'unmounted',
-            'update': updateCount,
-          });
           return;
         }
         final streamedPlan = update.lessonPlan;
-        if (GenerationDebugLog.shouldSampleStreamEvent(
-          updateCount,
-          terminal: update.done,
-        )) {
-          GenerationDebugLog.state('lesson plan stream update received', {
-            'update': updateCount,
-            'rawLength': update.rawText.length,
-            'hasPlan': streamedPlan != null,
-            'submodules': streamedPlan?.submodules.length,
-            'objectives': streamedPlan?.objectives.length,
-            'goals': streamedPlan?.goals.length,
-            'done': update.done,
-          });
-        }
         setState(() {
           if (streamedPlan != null) {
             if (update.done &&
@@ -276,6 +249,7 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
                 streamedPlan.objectives.length >= 2 &&
                 streamedPlan.goals.isNotEmpty) {
               _generatedLessonPlan = streamedPlan;
+              _lessonPlanRoute = update.route;
             }
             _lessonPlanDocument = streamedPlan.toEditableDocument();
           }
@@ -291,7 +265,7 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
       final readyPlan = lessonPlan;
       if (readyPlan == null) {
         throw const CourseGenerationException(
-          'Gemma did not return valid lesson plan JSON.',
+          'Kaiwe AI did not return valid lesson plan JSON.',
         );
       }
       if (!mounted) return;
@@ -300,20 +274,8 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
         _lessonPlanDocument = readyPlan.toEditableDocument();
       });
       await widget.onLessonPlanChanged(readyPlan);
-      GenerationDebugLog.state('lesson plan applied to state', {
-        'submodules': readyPlan.submodules.length,
-        'objectives': readyPlan.objectives.length,
-        'goals': readyPlan.goals.length,
-        'mounted': mounted,
-      });
-    } catch (error, stackTrace) {
+    } catch (error) {
       if (!mounted) return;
-      GenerationDebugLog.error(
-        '[Generation]',
-        'lesson plan generation failed',
-        error,
-        stackTrace,
-      );
       setState(() {
         _generatedLessonPlan = null;
         _generationError = null;
@@ -321,13 +283,8 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
       });
       try {
         await widget.onLessonPlanStatusChanged(DraftLessonPlanStatus.failed);
-      } catch (persistenceError, persistenceStackTrace) {
-        GenerationDebugLog.error(
-          '[State]',
-          'lesson plan failure checkpoint could not be saved',
-          persistenceError,
-          persistenceStackTrace,
-        );
+      } catch (_) {
+        // The user can still retry this generation from the editor.
       }
       if (mounted) await _showGenerationIssue(error);
     } finally {
@@ -336,23 +293,14 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
   }
 
   Future<void> _handleLessonPlanProceed() async {
-    GenerationDebugLog.state('lesson plan review proceed start', {
-      'mounted': mounted,
-    });
     setState(() {
       _generatingCourse = true;
       _generationError = null;
     });
     try {
       await _reviewLessonPlanAndProceed();
-    } catch (error, stackTrace) {
+    } catch (_) {
       if (!mounted) return;
-      GenerationDebugLog.error(
-        '[State]',
-        'lesson plan review proceed failed',
-        error,
-        stackTrace,
-      );
       setState(() {
         _generationError =
             'Could not save the reviewed lesson plan. Try again.';
@@ -363,54 +311,23 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
   }
 
   Future<void> _showGenerationIssue(Object error) async {
-    final services = KaiweScope.of(context);
-    final settings = services.modelRuntimeSettingsRepository.settings;
-    final provider = settings.cloudProvider;
-    final providerLabel = services.usesFirebaseAI
-        ? 'Firebase AI Logic'
-        : provider.label;
-    final hasProviderKey = provider == CloudModelProvider.cerebras
-        ? settings.cerebrasApiKey.trim().isNotEmpty
-        : settings.openRouterApiKey.trim().isNotEmpty;
-    final providerIssue = error is InferenceUnavailableException;
-    final issueMessage = error is InferenceUnavailableException
-        ? error.message
-        : null;
-    final needsSetup =
-        providerIssue &&
-        !services.usesFirebaseAI &&
-        !hasProviderKey &&
-        (issueMessage?.contains('not configured') == true ||
-            issueMessage?.contains('No inference backend is ready') == true);
-    final authenticationIssue =
-        providerIssue &&
-        (issueMessage?.contains('status 401') == true ||
-            issueMessage?.contains('status 403') == true);
     final openSettings = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(
-          needsSetup
-              ? 'Connect ${provider.label}'
-              : providerIssue
-              ? '$providerLabel could not complete this request'
-              : 'Generation paused',
-        ),
+        title: const Text('Generation paused'),
         content: Text(
-          needsSetup
-              ? 'Enter a ${provider.label} API key in Settings, then try again.'
-              : providerIssue
-              ? issueMessage ?? '$providerLabel did not accept the request.'
-              : 'Kaiwe could not complete this lesson plan. Close this message and try again.',
+          inferenceErrorMessage(
+            error,
+            fallback:
+                'Kaiwe could not finish the lesson plan. Try again from Review Notes.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('Close'),
           ),
-          if (needsSetup ||
-              authenticationIssue ||
-              (services.usesFirebaseAI && providerIssue))
+          if (error is InferenceUnavailableException)
             FilledButton(
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: const Text('Open Settings'),
@@ -482,14 +399,20 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
     return nextLesson;
   }
 
-  Future<GemmaEditResponse> _editLessonPlanWithGemma(
-    GemmaEditTarget target,
+  Future<KaiweAiEditResponse> _editLessonPlanWithKaiweAi(
+    KaiweAiEditTarget target,
     String instruction,
     String? audioPath,
+    InferenceCancellationToken cancellationToken,
   ) async {
     final document = _lessonPlanDocument;
     if (document == null) {
-      return widget.onContextualGemma(target, instruction, audioPath);
+      return widget.onContextualKaiweAi(
+        target,
+        instruction,
+        audioPath,
+        cancellationToken,
+      );
     }
 
     final temporaryPackage = widget.package.copyWith(
@@ -500,6 +423,7 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
       instruction: instruction,
       target: target,
       audioAssetPath: audioPath,
+      cancellationToken: cancellationToken,
     );
     return result.response;
   }
@@ -664,6 +588,7 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
                 onEdit: () => widget.onStepChanged(2),
               ),
               child: _ReviewNotesCard(
+                route: _lessonPlanRoute,
                 sources: _sources,
                 generating: _generatingCourse,
                 errorText: _generationError,
@@ -674,7 +599,7 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
                 onNext: _handleReviewNext,
                 onLessonPlanSaved: _saveLessonPlanDocument,
                 onLessonPlanPatch: _applyLessonPlanPatch,
-                onEditWithGemma: _editLessonPlanWithGemma,
+                onEditWithKaiweAi: _editLessonPlanWithKaiweAi,
               ),
             ),
             _WizardSection(
@@ -722,7 +647,7 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
                 onReturnToLessonPlan: () => widget.onStepChanged(2),
                 onNext: widget.onStepCompleted,
                 onModuleProgressChanged: widget.onModuleProgressChanged,
-                onContextualGemma: widget.onContextualGemma,
+                onContextualKaiweAi: widget.onContextualKaiweAi,
               ),
             ),
             _WizardSection(
@@ -1618,6 +1543,7 @@ class _AddContentCard extends StatelessWidget {
 
 class _ReviewNotesCard extends StatelessWidget {
   const _ReviewNotesCard({
+    required this.route,
     required this.sources,
     required this.generating,
     required this.errorText,
@@ -1628,9 +1554,10 @@ class _ReviewNotesCard extends StatelessWidget {
     required this.onNext,
     required this.onLessonPlanSaved,
     required this.onLessonPlanPatch,
-    required this.onEditWithGemma,
+    required this.onEditWithKaiweAi,
   });
 
+  final InferenceRoute? route;
   final List<DraftSourceItem> sources;
   final bool generating;
   final String? errorText;
@@ -1645,12 +1572,13 @@ class _ReviewNotesCard extends StatelessWidget {
     LessonDraft currentLesson,
   )
   onLessonPlanPatch;
-  final Future<GemmaEditResponse> Function(
-    GemmaEditTarget target,
+  final Future<KaiweAiEditResponse> Function(
+    KaiweAiEditTarget target,
     String instruction,
     String? audioPath,
+    InferenceCancellationToken cancellationToken,
   )
-  onEditWithGemma;
+  onEditWithKaiweAi;
 
   @override
   Widget build(BuildContext context) {
@@ -1682,7 +1610,7 @@ class _ReviewNotesCard extends StatelessWidget {
                   ? const _PreparingLessonPlanCard()
                   : sources.isEmpty
                   ? const Text(
-                      'No source content has been added. Gemma will create a lesson plan from the course title, subject, grade, and curriculum.',
+                      'No source content has been added. Kaiwe AI will create a lesson plan from the course title, subject, grade, and curriculum.',
                       style: TextStyle(fontSize: 14, height: 1.8),
                     )
                   : Column(
@@ -1700,6 +1628,14 @@ class _ReviewNotesCard extends StatelessWidget {
           Column(
             children: [
               if (generating) const _LessonPlanGeneratingBanner(),
+              if (route case final source?)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: InferenceSourceBadge(route: source),
+                  ),
+                ),
               if (errorText != null) ...[
                 _GenerationErrorBanner(message: errorText!),
                 const SizedBox(height: 18),
@@ -1710,7 +1646,7 @@ class _ReviewNotesCard extends StatelessWidget {
                 label: 'Lesson Plan',
                 onSaved: onLessonPlanSaved,
                 onPatch: onLessonPlanPatch,
-                onEditWithGemma: onEditWithGemma,
+                onEditWithKaiweAi: onEditWithKaiweAi,
               ),
             ],
           ),

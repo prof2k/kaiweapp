@@ -10,17 +10,15 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:image/image.dart' as img;
 
-import '../../ai/debug/generation_debug_log.dart';
 import '../../ai/inference/inference_client.dart';
 import '../../ai/services/course_generation_service.dart';
 import '../../app/kaiwe_services.dart';
-import '../../app/model_runtime/model_runtime_settings.dart';
 import '../../app/theme/kaiwe_colors.dart';
 import '../../data/repositories/draft_editor_progress_store.dart';
 import '../../domain/models/ai_edit_action.dart';
 import '../../domain/models/course_revision.dart';
 import '../../domain/models/course_draft.dart';
-import '../../domain/models/gemma_edit.dart';
+import '../../domain/models/ai_edit.dart';
 import '../../domain/models/learn_asset.dart';
 import '../../domain/models/learn_package.dart';
 import '../../domain/models/learn_patch.dart';
@@ -33,7 +31,8 @@ import '../../domain/services/learn_validator.dart';
 import '../../shared/course_icons/course_icon_picker.dart';
 import '../../shared/course_icons/course_icon_selector.dart';
 import '../../shared/kaiwe_assets.dart';
-import '../../shared/widgets/ask_gemma.dart';
+import '../../shared/widgets/ask_kaiwe_ai.dart';
+import '../../shared/widgets/inference_source_badge.dart';
 import '../../shared/widgets/course_hero_header.dart';
 import '../../shared/widgets/kaiwe_buttons.dart';
 import '../../shared/widgets/kaiwe_math_text.dart';
@@ -71,8 +70,8 @@ class DraftEditorScreen extends StatefulWidget {
   State<DraftEditorScreen> createState() => _DraftEditorScreenState();
 }
 
-class _GemmaOpenButton extends StatelessWidget {
-  const _GemmaOpenButton({required this.onTap});
+class _KaiweAiOpenButton extends StatelessWidget {
+  const _KaiweAiOpenButton({required this.onTap});
 
   final VoidCallback onTap;
 
@@ -90,7 +89,11 @@ class _GemmaOpenButton extends StatelessWidget {
           width: 58,
           height: 58,
           child: Center(
-            child: SvgPicture.asset(KaiweAssets.gemma, width: 25, height: 25),
+            child: Icon(
+              Icons.auto_awesome,
+              size: 25,
+              color: KaiweColors.projectPurple,
+            ),
           ),
         ),
       ),
@@ -123,7 +126,7 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
   int _anchorScrollRequestId = 0;
   static const _learnCodec = LearnCodec();
   static const _patchApplier = LearnPatchApplier();
-  bool _showGemmaSidebar = false;
+  bool _showKaiweAiSidebar = false;
   static const courseEditorScrollSafePadding = 44.0;
 
   bool get _isSamplePackage =>
@@ -217,11 +220,11 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
       body: LayoutBuilder(
         builder: (context, viewport) {
           final showSideChat =
-              editMode && _showGemmaSidebar && viewport.maxWidth >= 1100;
+              editMode && _showKaiweAiSidebar && viewport.maxWidth >= 1100;
           const sideChatWidth = 376.0;
           const sideChatGap = 54.0;
           final bodyRail = _heroContentRailFor(viewport.maxWidth);
-          final sidebarTop = _gemmaSidebarTop(editMode ? 46 : 24);
+          final sidebarTop = _kaiweAiSidebarTop(editMode ? 46 : 24);
           final sidebarBottom = 24.0 + MediaQuery.paddingOf(context).bottom;
           final sideChatHeight =
               (viewport.maxHeight - sidebarTop - sidebarBottom).clamp(
@@ -284,7 +287,7 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
                   ],
                 ),
               ),
-              if (!_isSamplePackage && !_showGemmaSidebar)
+              if (!_isSamplePackage && !_showKaiweAiSidebar)
                 Positioned(
                   right: 31,
                   bottom: editMode ? 96 : 26,
@@ -300,14 +303,14 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
                     ),
                   ),
                 ),
-              if (editMode && !_showGemmaSidebar)
+              if (editMode && !_showKaiweAiSidebar)
                 Positioned(
                   right: 26,
                   bottom: 26,
                   child: SafeArea(
                     top: false,
-                    child: _GemmaOpenButton(
-                      onTap: () => setState(() => _showGemmaSidebar = true),
+                    child: _KaiweAiOpenButton(
+                      onTap: () => setState(() => _showKaiweAiSidebar = true),
                     ),
                   ),
                 ),
@@ -318,34 +321,36 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
                       .clamp(24.0, double.infinity),
                   width: sideChatWidth,
                   height: sideChatHeight,
-                  child: GemmaEditPopup.panel(
-                    target: _courseGemmaTarget,
-                    onSubmitted: (instruction, audioPath) =>
-                        _askContextualGemma(
-                          _courseGemmaTarget,
+                  child: KaiweAiEditPopup.panel(
+                    target: _courseKaiweAiTarget,
+                    onSubmitted: (instruction, audioPath, cancellationToken) =>
+                        _askContextualKaiweAi(
+                          _courseKaiweAiTarget,
                           instruction,
                           audioPath,
+                          cancellationToken,
                         ),
                     onApplyAction: _applyProposedCourseAction,
-                    onClose: () => setState(() => _showGemmaSidebar = false),
+                    onClose: () => setState(() => _showKaiweAiSidebar = false),
                   ),
                 ),
-              if (editMode && _showGemmaSidebar && viewport.maxWidth < 1100)
+              if (editMode && _showKaiweAiSidebar && viewport.maxWidth < 1100)
                 Positioned(
                   left: 18,
                   right: 18,
                   top: sidebarTop,
                   height: sideChatHeight,
-                  child: GemmaEditPopup.panel(
-                    target: _courseGemmaTarget,
-                    onSubmitted: (instruction, audioPath) =>
-                        _askContextualGemma(
-                          _courseGemmaTarget,
+                  child: KaiweAiEditPopup.panel(
+                    target: _courseKaiweAiTarget,
+                    onSubmitted: (instruction, audioPath, cancellationToken) =>
+                        _askContextualKaiweAi(
+                          _courseKaiweAiTarget,
                           instruction,
                           audioPath,
+                          cancellationToken,
                         ),
                     onApplyAction: _applyProposedCourseAction,
-                    onClose: () => setState(() => _showGemmaSidebar = false),
+                    onClose: () => setState(() => _showKaiweAiSidebar = false),
                   ),
                 ),
             ],
@@ -376,7 +381,7 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
             onStepChanged: _setStep,
             onStepCompleted: _completeStepAndAdvance,
             onModuleProgressChanged: _setModuleProgress,
-            onContextualGemma: _askContextualGemma,
+            onContextualKaiweAi: _askContextualKaiweAi,
             step1Key: _step1Key,
             step2Key: _step2Key,
             step3Key: _step3Key,
@@ -701,7 +706,7 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
             _topChromeController.value.clamp(0.0, 1.0);
   }
 
-  double _gemmaSidebarTop(double bodyTopPadding) {
+  double _kaiweAiSidebarTop(double bodyTopPadding) {
     if (!editMode) return 24;
     final headerClearance = _activeHeaderHeight + 18;
     final bodyStart = _expandedHeroHeight - _scrollOffset + bodyTopPadding;
@@ -764,24 +769,24 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
     return (left: left, width: (right - left).clamp(0.0, double.infinity));
   }
 
-  GemmaEditTarget get _courseGemmaTarget => GemmaEditTarget(
-    kind: GemmaEditTargetKind.course,
+  KaiweAiEditTarget get _courseKaiweAiTarget => KaiweAiEditTarget(
+    kind: KaiweAiEditTargetKind.course,
     label: package.course.title,
     context: package.course.overview,
   );
 
-  Future<void> _applyProposedCourseAction(GemmaEditAction action) async {
+  Future<void> _applyProposedCourseAction(KaiweAiEditAction action) async {
     final aiAction = action.toAiEditAction();
     if (aiAction == null) {
-      throw Exception('Gemma did not provide an editable course proposal.');
+      throw Exception('Kaiwe AI did not provide an editable course proposal.');
     }
-    final nextPackage = _applyGemmaActions(
-      GemmaEditResponse(message: action.displayText, actions: [aiAction]),
+    final nextPackage = _applyKaiweAiActions(
+      KaiweAiEditResponse(message: action.displayText, actions: [aiAction]),
     );
     if (_learnCodec.encodeCourse(nextPackage.course) ==
         _learnCodec.encodeCourse(package.course)) {
       throw Exception(
-        'Gemma proposed an edit, but it did not target anything in this course.',
+        'Kaiwe AI proposed an edit, but it did not target anything in this course.',
       );
     }
     final validation = const LearnValidator().validate(
@@ -796,10 +801,11 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
     await _replacePackage(nextPackage);
   }
 
-  Future<GemmaEditResponse> _askContextualGemma(
-    GemmaEditTarget target,
+  Future<KaiweAiEditResponse> _askContextualKaiweAi(
+    KaiweAiEditTarget target,
     String instruction,
     String? audioPath,
+    InferenceCancellationToken cancellationToken,
   ) async {
     final services = KaiweScope.of(context);
     final result = await services.editService.edit(
@@ -807,19 +813,20 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
       instruction: instruction,
       target: target,
       audioAssetPath: audioPath,
+      cancellationToken: cancellationToken,
     );
     final hasMutatingAction = result.response.actions.any(_isMutatingAction);
     if (!hasMutatingAction) return result.response;
 
-    final nextPackage = _applyGemmaActions(result.response);
+    final nextPackage = _applyKaiweAiActions(result.response);
     final changed =
         _learnCodec.encodeCourse(nextPackage.course) !=
         _learnCodec.encodeCourse(package.course);
     if (!changed &&
-        target.kind != GemmaEditTargetKind.selection &&
+        target.kind != KaiweAiEditTargetKind.selection &&
         (target.markdownBlocks.isEmpty || target.markdown == null)) {
       throw Exception(
-        'Gemma returned an edit action, but it did not target anything in this course.',
+        'Kaiwe AI returned an edit action, but it did not target anything in this course.',
       );
     }
     if (changed) {
@@ -837,7 +844,7 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
     return result.response;
   }
 
-  LearnPackage _applyGemmaActions(GemmaEditResponse response) {
+  LearnPackage _applyKaiweAiActions(KaiweAiEditResponse response) {
     final services = KaiweScope.of(context);
     var nextPackage = package;
     for (final action in response.actions) {

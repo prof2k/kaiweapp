@@ -8,13 +8,11 @@ class TutorFeedback {
     required this.message,
     required this.correct,
     required this.route,
-    this.inferenceSource,
   });
 
   final String message;
   final bool correct;
   final InferenceRoute route;
-  final String? inferenceSource;
 }
 
 class TutorService {
@@ -31,6 +29,7 @@ class TutorService {
     String? imageAssetPath,
     List<InferenceAttachment> attachments = const [],
     Map<String, Object?> assessmentContext = const {},
+    InferenceCancellationToken? cancellationToken,
   }) async {
     final question = block.question;
     final assessmentPrompt = _assessmentPrompt(block);
@@ -82,7 +81,14 @@ class TutorService {
         attachments: attachments,
         context: context,
         expectedSchema: _feedbackSchema,
+        validateStructured: (value) {
+          final message = value['message'];
+          return value['correct'] is bool &&
+              message is String &&
+              message.trim().isNotEmpty;
+        },
         purpose: 'tutor_assessment',
+        cancellationToken: cancellationToken,
         maxOutputTokens: 300,
       ),
     );
@@ -94,10 +100,6 @@ class TutorService {
           : response.text,
       correct: response.structured['correct'] == true,
       route: response.route,
-      inferenceSource: switch (response.metadata['inferenceSource']) {
-        final String source => source,
-        _ => null,
-      },
     );
   }
 

@@ -6,7 +6,7 @@ import 'package:kaiwe/ai/inference/inference_router.dart';
 import 'package:kaiwe/ai/services/course_edit_service.dart';
 import 'package:kaiwe/domain/models/ai_edit_action.dart';
 import 'package:kaiwe/domain/models/course_draft.dart';
-import 'package:kaiwe/domain/models/gemma_edit.dart';
+import 'package:kaiwe/domain/models/ai_edit.dart';
 import 'package:kaiwe/domain/models/lesson_block.dart';
 import 'package:kaiwe/domain/sample/sample_fractions_package.dart';
 import 'package:kaiwe/domain/services/learn_document.dart';
@@ -20,13 +20,13 @@ void main() {
     addTearDown(() => file.delete());
     final client = _FakeInferenceClient(
       text: '',
-      structured: const {},
-      toolCalls: const [
-        InferenceToolCall(
-          name: 'reply_to_user',
-          arguments: {'message': 'I used the voice note.'},
-        ),
-      ],
+      structured: const {
+        'message': 'Done.',
+        'summary': 'The result.',
+        'actions': [
+          {'action': 'reply_to_user', 'message': 'I used the voice note.'},
+        ],
+      },
     );
     final service = CourseEditService(
       router: InferenceRouter(clients: [client]),
@@ -60,13 +60,11 @@ void main() {
       ),
       throwsA(isA<InferenceUnavailableException>()),
     );
-    expect(client.requests, hasLength(2));
+    expect(client.requests, hasLength(1));
     expect(
       client.requests.first.expectedSchema?['name'],
-      'kaiwe_gemma_edit_action',
+      'kaiwe_ai_edit_action',
     );
-    expect(client.requests.first.tools, isNotEmpty);
-    expect(client.requests.last.tools, isEmpty);
   });
 
   test('CourseEditService accepts structured conversational replies', () async {
@@ -94,16 +92,19 @@ void main() {
     expect(result.response.actions.single.type, AiEditActionType.suggest);
   });
 
-  test('CourseEditService normalizes tool-call replies', () async {
+  test('CourseEditService normalizes structured replies', () async {
     final client = _FakeInferenceClient(
       text: '',
-      structured: const {},
-      toolCalls: const [
-        InferenceToolCall(
-          name: 'reply_to_user',
-          arguments: {'message': 'Try a classroom rumour example.'},
-        ),
-      ],
+      structured: const {
+        'message': 'Try a classroom rumour example.',
+        'summary': 'The result.',
+        'actions': [
+          {
+            'action': 'reply_to_user',
+            'message': 'Try a classroom rumour example.',
+          },
+        ],
+      },
     );
     final service = CourseEditService(
       router: InferenceRouter(clients: [client]),
@@ -114,30 +115,30 @@ void main() {
       instruction: 'Can you provide a stronger example?',
     );
 
-    expect(result.mode, 'tool_calls');
     expect(result.response.message, contains('classroom rumour'));
     expect(
       result.response.editActions.single.type,
-      GemmaEditActionType.replyToUser,
+      KaiweAiEditActionType.replyToUser,
     );
     expect(result.response.actions, isEmpty);
   });
 
-  test('CourseEditService maps tool-call edits to patch actions', () async {
+  test('CourseEditService maps structured edits to patch actions', () async {
     final client = _FakeInferenceClient(
       text: '',
-      structured: const {},
-      toolCalls: const [
-        InferenceToolCall(
-          name: 'apply_edit',
-          arguments: {
+      structured: const {
+        'message': 'Done.',
+        'summary': 'The result.',
+        'actions': [
+          {
+            'action': 'apply_edit',
             'targetId': 'fraction-highlight',
             'targetType': 'block',
             'replacementText': 'A fraction names equal parts of one whole.',
             'summary': 'Rewrote the highlight.',
           },
-        ),
-      ],
+        ],
+      },
     );
     final service = CourseEditService(
       router: InferenceRouter(clients: [client]),
@@ -150,7 +151,7 @@ void main() {
 
     expect(
       result.response.editActions.single.type,
-      GemmaEditActionType.applyEdit,
+      KaiweAiEditActionType.applyEdit,
     );
     expect(result.response.actions.single.type, AiEditActionType.replace);
     expect(result.response.actions.single.targetId, 'fraction-highlight');
@@ -159,19 +160,20 @@ void main() {
   test('CourseEditService accepts temporary lesson-plan block ids', () async {
     final client = _FakeInferenceClient(
       text: '',
-      structured: const {},
-      toolCalls: const [
-        InferenceToolCall(
-          name: 'apply_edit',
-          arguments: {
+      structured: const {
+        'message': 'Done.',
+        'summary': 'The result.',
+        'actions': [
+          {
+            'action': 'apply_edit',
             'targetId': 'lesson-plan-objective-1',
             'targetType': 'block',
             'replacementText':
                 'Compare halves and quarters using classroom objects.',
             'summary': 'Made the objective concrete.',
           },
-        ),
-      ],
+        ],
+      },
     );
     final service = CourseEditService(
       router: InferenceRouter(clients: [client]),
@@ -198,13 +200,13 @@ void main() {
     final result = await service.edit(
       package: package,
       instruction: 'Make this objective concrete.',
-      target: const GemmaEditTarget(
-        kind: GemmaEditTargetKind.lesson,
+      target: const KaiweAiEditTarget(
+        kind: KaiweAiEditTargetKind.lesson,
         label: 'Lesson Plan',
         lessonId: 'lesson-plan-document',
         markdown: '- Compare halves and quarters.',
         markdownBlocks: [
-          GemmaMarkdownBlockContext(
+          KaiweAiMarkdownBlockContext(
             id: 'lesson-plan-objective-1',
             type: 'bulletList',
             start: 0,
@@ -218,47 +220,43 @@ void main() {
     expect(result.response.actions, hasLength(1));
     expect(result.response.actions.single.targetId, 'lesson-plan-objective-1');
     expect(
-      client.requests.single.context['courseJson'].toString(),
+      client.requests.single.context['contextualTarget'].toString(),
       contains('lesson-plan-objective-1'),
     );
   });
 
-  test(
-    'CourseEditService maps fallback action JSON to same edit action',
-    () async {
-      final client = _FakeInferenceClient(
-        text: '',
-        structured: const {
-          'message': 'Done.',
-          'summary': 'Rewrote the highlight.',
-          'actions': [
-            {
-              'action': 'apply_edit',
-              'targetId': 'fraction-highlight',
-              'targetType': 'block',
-              'replacementText': 'A fraction names equal parts of one whole.',
-              'summary': 'Rewrote the highlight.',
-            },
-          ],
-        },
-      );
-      final service = CourseEditService(
-        router: InferenceRouter(clients: [client]),
-      );
+  test('CourseEditService maps structured JSON to a patch action', () async {
+    final client = _FakeInferenceClient(
+      text: '',
+      structured: const {
+        'message': 'Done.',
+        'summary': 'Rewrote the highlight.',
+        'actions': [
+          {
+            'action': 'apply_edit',
+            'targetId': 'fraction-highlight',
+            'targetType': 'block',
+            'replacementText': 'A fraction names equal parts of one whole.',
+            'summary': 'Rewrote the highlight.',
+          },
+        ],
+      },
+    );
+    final service = CourseEditService(
+      router: InferenceRouter(clients: [client]),
+    );
 
-      final result = await service.edit(
-        package: buildSampleFractionsPackage(),
-        instruction: 'Rewrite the highlight.',
-      );
+    final result = await service.edit(
+      package: buildSampleFractionsPackage(),
+      instruction: 'Rewrite the highlight.',
+    );
 
-      expect(result.mode, 'fallback_json');
-      expect(
-        result.response.editActions.single.type,
-        GemmaEditActionType.applyEdit,
-      );
-      expect(result.response.actions.single.type, AiEditActionType.replace);
-    },
-  );
+    expect(
+      result.response.editActions.single.type,
+      KaiweAiEditActionType.applyEdit,
+    );
+    expect(result.response.actions.single.type, AiEditActionType.replace);
+  });
 
   test(
     'CourseEditService binds an omitted id to the exact block target',
@@ -286,8 +284,8 @@ void main() {
       final result = await service.edit(
         package: buildSampleFractionsPackage(),
         instruction: 'Make this selected explanation clearer.',
-        target: const GemmaEditTarget(
-          kind: GemmaEditTargetKind.block,
+        target: const KaiweAiEditTarget(
+          kind: KaiweAiEditTargetKind.block,
           label: 'Fraction highlight',
           lessonId: 'fractions-basics',
           blockId: 'fraction-highlight',
@@ -301,21 +299,22 @@ void main() {
     },
   );
 
-  test('CourseEditService ignores invalid tool-call edit targets', () async {
+  test('CourseEditService ignores invalid structured edit targets', () async {
     final client = _FakeInferenceClient(
       text: '',
-      structured: const {},
-      toolCalls: const [
-        InferenceToolCall(
-          name: 'apply_edit',
-          arguments: {
+      structured: const {
+        'message': 'Done.',
+        'summary': 'The result.',
+        'actions': [
+          {
+            'action': 'apply_edit',
             'targetId': 'missing-block',
             'targetType': 'block',
             'replacementText': 'This should not apply.',
             'summary': 'Invalid edit.',
           },
-        ),
-      ],
+        ],
+      },
     );
     final service = CourseEditService(
       router: InferenceRouter(clients: [client]),
@@ -328,7 +327,7 @@ void main() {
 
     expect(
       result.response.editActions.single.type,
-      GemmaEditActionType.applyEdit,
+      KaiweAiEditActionType.applyEdit,
     );
     expect(result.response.actions, isEmpty);
   });
@@ -387,14 +386,14 @@ void main() {
     await service.edit(
       package: package,
       instruction: 'Refine this section.',
-      target: GemmaEditTarget(
-        kind: GemmaEditTargetKind.lesson,
+      target: KaiweAiEditTarget(
+        kind: KaiweAiEditTargetKind.lesson,
         label: 'Lesson Plan',
         lessonId: lesson.id,
         blockId: block.id,
         markdown: '## Teaching Sequence\n\nUse a pizza example.',
         markdownBlocks: [
-          GemmaMarkdownBlockContext(
+          KaiweAiMarkdownBlockContext(
             id: block.id,
             type: 'highlight',
             start: 0,
@@ -406,28 +405,25 @@ void main() {
     );
 
     final request = client.requests.single;
-    expect(request.context['editPrompt'], contains('lessonNotes'));
-    expect(request.context['target'].toString(), contains('markdownBlocks'));
-    expect(request.context['aiContext'].toString(), contains('lessonNotes'));
-    expect(request.context['aiContext'].toString(), contains('activeLesson'));
-    expect(request.context['aiContext'].toString(), contains(block.id));
+    expect(request.purpose, 'ai_edit');
+    expect(
+      request.context['contextualTarget'].toString(),
+      contains('markdownBlocks'),
+    );
+    expect(request.context['contextualTarget'].toString(), contains(block.id));
+    expect(request.context, isNot(contains('courseJson')));
   });
 }
 
 class _FakeInferenceClient implements InferenceClient {
-  _FakeInferenceClient({
-    required this.text,
-    required this.structured,
-    this.toolCalls = const [],
-  });
+  _FakeInferenceClient({required this.text, required this.structured});
 
   final String text;
   final Map<String, Object?> structured;
-  final List<InferenceToolCall> toolCalls;
   final List<InferenceRequest> requests = [];
 
   @override
-  InferenceRoute get route => InferenceRoute.openRouter;
+  InferenceRoute get route => InferenceRoute.firebaseAI;
 
   @override
   Future<bool> get isAvailable async => true;
@@ -435,12 +431,7 @@ class _FakeInferenceClient implements InferenceClient {
   @override
   Future<InferenceResponse> complete(InferenceRequest request) async {
     requests.add(request);
-    return InferenceResponse(
-      route: route,
-      text: text,
-      structured: structured,
-      toolCalls: toolCalls,
-    );
+    return InferenceResponse(route: route, text: text, structured: structured);
   }
 
   @override

@@ -7,6 +7,7 @@ class _LessonSummaryCard extends StatelessWidget {
     this.compact = false,
     this.complete = true,
     this.errorText,
+    this.route,
     this.onReview,
     this.reviewKey,
   });
@@ -16,6 +17,7 @@ class _LessonSummaryCard extends StatelessWidget {
   final bool compact;
   final bool complete;
   final String? errorText;
+  final InferenceRoute? route;
   final VoidCallback? onReview;
   final Key? reviewKey;
 
@@ -35,9 +37,18 @@ class _LessonSummaryCard extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  lesson.toUpperCase(),
-                  style: const TextStyle(letterSpacing: 8, fontSize: 11),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      lesson.toUpperCase(),
+                      style: const TextStyle(letterSpacing: 8, fontSize: 11),
+                    ),
+                    if (route case final source?)
+                      InferenceSourceBadge(route: source),
+                  ],
                 ),
                 const SizedBox(height: 18),
                 Text(

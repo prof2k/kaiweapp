@@ -101,7 +101,7 @@ void main() {
           targetId: 'fraction-story',
           position: LearnPatchPosition.after,
           block: const LessonBlock(
-            id: 'gemma-made-this-id',
+            id: 'kaiweAi-made-this-id',
             type: LessonBlockType.paragraph,
             text: 'Inserted by patch',
           ),
@@ -112,7 +112,7 @@ void main() {
       final insertedBlock = lessonAfterInsert.blocks.firstWhere(
         (block) => block.text == 'Inserted by patch',
       );
-      expect(insertedBlock.id, isNot('gemma-made-this-id'));
+      expect(insertedBlock.id, isNot('kaiweAi-made-this-id'));
       final normalizedLessonId = inserted.course.lessons.last.id;
       final normalizedFirstBlockId = inserted.course.lessons.last.blocks
           .firstWhere(

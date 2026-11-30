@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -257,6 +258,12 @@ void main() {
   testWidgets('settings and notifications routes open from studio header', (
     WidgetTester tester,
   ) async {
+    const modelChannel = MethodChannel('com.kaiwe.app/apple_inference');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(modelChannel, (_) async => 'available');
+    addTearDown(() => messenger.setMockMethodCallHandler(modelChannel, null));
+
     SharedPreferences.setMockInitialValues({});
     await tester.binding.setSurfaceSize(const Size(1200, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -278,13 +285,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Settings'), findsOneWidget);
-    expect(find.text('LiteRT local'), findsNothing);
-    expect(find.text('Auto'), findsNothing);
-    expect(find.text('MODELS'), findsOneWidget);
-    expect(find.text('Gemma 4 E2B'), findsOneWidget);
-    expect(find.text('Gemma 4 E4B'), findsOneWidget);
-    expect(find.text('Gemma 4 31B'), findsNothing);
-    expect(find.text('Download'), findsWidgets);
+    expect(find.text('AI'), findsOneWidget);
+    expect(find.text('Allow cloud fallback'), findsOneWidget);
+    expect(find.text('On-device model available'), findsOneWidget);
 
     Navigator.of(tester.element(find.text('Settings'))).pop();
     await tester.pumpAndSettle();
@@ -1253,7 +1256,7 @@ class _ParallelStreamingInferenceClient implements InferenceClient {
   }
 
   @override
-  InferenceRoute get route => InferenceRoute.openRouter;
+  InferenceRoute get route => InferenceRoute.firebaseAI;
 
   @override
   Future<bool> get isAvailable async => true;
@@ -1373,7 +1376,7 @@ class _LessonPlanStreamingInferenceClient implements InferenceClient {
   Future<void> get completed => _completed.future;
 
   @override
-  InferenceRoute get route => InferenceRoute.openRouter;
+  InferenceRoute get route => InferenceRoute.firebaseAI;
 
   @override
   Future<bool> get isAvailable async => true;

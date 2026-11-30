@@ -1,10 +1,11 @@
+import '../../ai/inference/inference_client.dart';
 import 'ai_edit_action.dart';
 import 'lesson_block.dart';
 
-enum GemmaEditTargetKind { course, lesson, block, selection }
+enum KaiweAiEditTargetKind { course, lesson, block, selection }
 
-class GemmaEditTarget {
-  const GemmaEditTarget({
+class KaiweAiEditTarget {
+  const KaiweAiEditTarget({
     required this.kind,
     required this.label,
     this.lessonId,
@@ -17,7 +18,7 @@ class GemmaEditTarget {
     this.markdownBlocks = const [],
   });
 
-  final GemmaEditTargetKind kind;
+  final KaiweAiEditTargetKind kind;
   final String label;
   final String? lessonId;
   final String? blockId;
@@ -26,7 +27,7 @@ class GemmaEditTarget {
   final int? selectionEnd;
   final String? context;
   final String? markdown;
-  final List<GemmaMarkdownBlockContext> markdownBlocks;
+  final List<KaiweAiMarkdownBlockContext> markdownBlocks;
 
   Map<String, Object?> toJson() {
     return {
@@ -45,8 +46,8 @@ class GemmaEditTarget {
   }
 }
 
-class GemmaMarkdownBlockContext {
-  const GemmaMarkdownBlockContext({
+class KaiweAiMarkdownBlockContext {
+  const KaiweAiMarkdownBlockContext({
     required this.id,
     required this.type,
     required this.start,
@@ -65,12 +66,13 @@ class GemmaMarkdownBlockContext {
   }
 }
 
-class GemmaEditMessage {
-  const GemmaEditMessage({
+class KaiweAiEditMessage {
+  const KaiweAiEditMessage({
     required this.role,
     required this.text,
     required this.timestamp,
     this.audioPath,
+    this.route,
     this.editActions = const [],
   });
 
@@ -78,26 +80,29 @@ class GemmaEditMessage {
   final String text;
   final DateTime timestamp;
   final String? audioPath;
-  final List<GemmaEditAction> editActions;
+  final InferenceRoute? route;
+  final List<KaiweAiEditAction> editActions;
 }
 
-class GemmaEditResponse {
-  const GemmaEditResponse({
+class KaiweAiEditResponse {
+  const KaiweAiEditResponse({
     required this.message,
     this.summary,
     this.actions = const [],
+    this.route,
     this.editActions = const [],
   });
 
   final String message;
   final String? summary;
   final List<AiEditAction> actions;
-  final List<GemmaEditAction> editActions;
+  final InferenceRoute? route;
+  final List<KaiweAiEditAction> editActions;
 
   bool get hasActions => actions.isNotEmpty || editActions.isNotEmpty;
 }
 
-enum GemmaEditActionType {
+enum KaiweAiEditActionType {
   replyToUser,
   askClarifyingQuestion,
   proposeEdit,
@@ -109,26 +114,26 @@ enum GemmaEditActionType {
   noAction,
 }
 
-enum GemmaEditTargetType { selection, block, section, lesson, quiz, course }
+enum KaiweAiEditTargetType { selection, block, section, lesson, quiz, course }
 
-enum GemmaEditContentType { markdown, quiz, note, highlight, summary }
+enum KaiweAiEditContentType { markdown, quiz, note, highlight, summary }
 
-enum GemmaEditUiVariant { info, warning, suggestion, question }
+enum KaiweAiEditUiVariant { info, warning, suggestion, question }
 
-class GemmaEditAction {
-  const GemmaEditAction({
+class KaiweAiEditAction {
+  const KaiweAiEditAction({
     required this.type,
     this.message = '',
-    this.uiVariant = GemmaEditUiVariant.info,
+    this.uiVariant = KaiweAiEditUiVariant.info,
     this.question = '',
     this.choices = const [],
     this.targetId = '',
-    this.targetType = GemmaEditTargetType.block,
+    this.targetType = KaiweAiEditTargetType.block,
     this.originalText = '',
     this.proposedText = '',
     this.replacementText = '',
     this.content = '',
-    this.contentType = GemmaEditContentType.markdown,
+    this.contentType = KaiweAiEditContentType.markdown,
     this.sectionId = '',
     this.lessonId = '',
     this.quizId = '',
@@ -143,18 +148,18 @@ class GemmaEditAction {
     this.safeError,
   });
 
-  final GemmaEditActionType type;
+  final KaiweAiEditActionType type;
   final String message;
-  final GemmaEditUiVariant uiVariant;
+  final KaiweAiEditUiVariant uiVariant;
   final String question;
   final List<String> choices;
   final String targetId;
-  final GemmaEditTargetType targetType;
+  final KaiweAiEditTargetType targetType;
   final String originalText;
   final String proposedText;
   final String replacementText;
   final String content;
-  final GemmaEditContentType contentType;
+  final KaiweAiEditContentType contentType;
   final String sectionId;
   final String lessonId;
   final String quizId;
@@ -170,48 +175,49 @@ class GemmaEditAction {
 
   bool get isMutating {
     return switch (type) {
-      GemmaEditActionType.applyEdit ||
-      GemmaEditActionType.insertAfter ||
-      GemmaEditActionType.appendToSection ||
-      GemmaEditActionType.updateQuiz ||
-      GemmaEditActionType.createQuiz => true,
+      KaiweAiEditActionType.applyEdit ||
+      KaiweAiEditActionType.insertAfter ||
+      KaiweAiEditActionType.appendToSection ||
+      KaiweAiEditActionType.updateQuiz ||
+      KaiweAiEditActionType.createQuiz => true,
       _ => false,
     };
   }
 
   bool get canApplyProposal =>
-      type == GemmaEditActionType.proposeEdit && proposedText.trim().isNotEmpty;
+      type == KaiweAiEditActionType.proposeEdit &&
+      proposedText.trim().isNotEmpty;
 
   String get displayText {
     final value = switch (type) {
-      GemmaEditActionType.replyToUser => message,
-      GemmaEditActionType.askClarifyingQuestion => question,
-      GemmaEditActionType.proposeEdit =>
-        summary.isNotEmpty ? summary : 'Gemma proposed an edit.',
-      GemmaEditActionType.applyEdit =>
+      KaiweAiEditActionType.replyToUser => message,
+      KaiweAiEditActionType.askClarifyingQuestion => question,
+      KaiweAiEditActionType.proposeEdit =>
+        summary.isNotEmpty ? summary : 'Kaiwe AI proposed an edit.',
+      KaiweAiEditActionType.applyEdit =>
         summary.isNotEmpty ? summary : 'Applied edit.',
-      GemmaEditActionType.insertAfter =>
+      KaiweAiEditActionType.insertAfter =>
         summary.isNotEmpty ? summary : 'Inserted new content.',
-      GemmaEditActionType.appendToSection =>
+      KaiweAiEditActionType.appendToSection =>
         summary.isNotEmpty ? summary : 'Added content to this section.',
-      GemmaEditActionType.updateQuiz =>
+      KaiweAiEditActionType.updateQuiz =>
         summary.isNotEmpty ? summary : 'Updated quiz content.',
-      GemmaEditActionType.createQuiz =>
+      KaiweAiEditActionType.createQuiz =>
         summary.isNotEmpty ? summary : 'Created a quiz.',
-      GemmaEditActionType.noAction => message,
+      KaiweAiEditActionType.noAction => message,
     };
-    return value.trim().isEmpty ? 'Gemma responded.' : value.trim();
+    return value.trim().isEmpty ? 'Kaiwe AI responded.' : value.trim();
   }
 
   AiEditAction? toAiEditAction({String? fallbackLessonId}) {
     final lesson = lessonId.trim().isNotEmpty ? lessonId : fallbackLessonId;
     return switch (type) {
-      GemmaEditActionType.applyEdit => _applyAiAction(),
-      GemmaEditActionType.proposeEdit => _proposalAiAction(),
-      GemmaEditActionType.insertAfter => _insertAiAction(lesson),
-      GemmaEditActionType.appendToSection => _appendAiAction(),
-      GemmaEditActionType.updateQuiz => _updateQuizAiAction(),
-      GemmaEditActionType.createQuiz => _createQuizAiAction(lesson),
+      KaiweAiEditActionType.applyEdit => _applyAiAction(),
+      KaiweAiEditActionType.proposeEdit => _proposalAiAction(),
+      KaiweAiEditActionType.insertAfter => _insertAiAction(lesson),
+      KaiweAiEditActionType.appendToSection => _appendAiAction(),
+      KaiweAiEditActionType.updateQuiz => _updateQuizAiAction(),
+      KaiweAiEditActionType.createQuiz => _createQuizAiAction(lesson),
       _ => null,
     };
   }
@@ -277,7 +283,7 @@ class GemmaEditAction {
       payload: {
         'type': 'multipleChoice',
         'question': {
-          'id': 'gemma-created-question',
+          'id': 'kaiweAi-created-question',
           ..._quizFields(),
           'correctIndex': _correctIndex(),
         },
@@ -288,18 +294,18 @@ class GemmaEditAction {
   Map<String, dynamic> _contentPayload(String rawContent) {
     final text = rawContent.trim();
     return switch (contentType) {
-      GemmaEditContentType.quiz => {
+      KaiweAiEditContentType.quiz => {
         'type': 'multipleChoice',
         'question': {
-          'id': 'gemma-created-question',
+          'id': 'kaiweAi-created-question',
           ..._quizFields(),
           'correctIndex': _correctIndex(),
         },
       },
-      GemmaEditContentType.highlight => {'type': 'highlight', 'text': text},
-      GemmaEditContentType.note ||
-      GemmaEditContentType.summary ||
-      GemmaEditContentType.markdown => {'type': 'markdown', 'text': text},
+      KaiweAiEditContentType.highlight => {'type': 'highlight', 'text': text},
+      KaiweAiEditContentType.note ||
+      KaiweAiEditContentType.summary ||
+      KaiweAiEditContentType.markdown => {'type': 'markdown', 'text': text},
     };
   }
 
@@ -361,19 +367,19 @@ class GemmaEditAction {
   }
 }
 
-class GemmaContextualEditResult {
-  const GemmaContextualEditResult({
+class KaiweAiContextualEditResult {
+  const KaiweAiContextualEditResult({
     required this.response,
     required this.updatedMarkdown,
     required this.appliedSelectionEdit,
   });
 
-  final GemmaEditResponse response;
+  final KaiweAiEditResponse response;
   final String? updatedMarkdown;
   final bool appliedSelectionEdit;
 }
 
-LessonBlock? blockFromGemmaPayload(Map<String, dynamic> payload) {
+LessonBlock? blockFromKaiweAiPayload(Map<String, dynamic> payload) {
   if (payload.isEmpty) return null;
   final type = payload['type'] as String?;
   if (type == null) return null;

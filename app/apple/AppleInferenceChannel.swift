@@ -1,6 +1,7 @@
 import Foundation
 import FoundationModels
 import FirebaseAILogic
+import FirebaseCore
 #if os(macOS)
 import FlutterMacOS
 #elseif os(iOS)
@@ -24,11 +25,22 @@ final class AppleInferenceChannel {
 
   private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     switch call.method {
-    case "localAvailable":
+    case "localStatus":
       if #available(iOS 26.0, macOS 26.0, *) {
-        result(SystemLanguageModel.default.isAvailable)
+        switch SystemLanguageModel.default.availability {
+        case .available:
+          result("available")
+        case .unavailable(.appleIntelligenceNotEnabled):
+          result("disabled")
+        case .unavailable(.modelNotReady):
+          result("not_ready")
+        case .unavailable(.deviceNotEligible):
+          result("not_eligible")
+        default:
+          result("unknown")
+        }
       } else {
-        result(false)
+        result("os_unsupported")
       }
     case "cloudAdapterAvailable":
       if #available(iOS 27.0, macOS 27.0, *) {
@@ -47,7 +59,6 @@ final class AppleInferenceChannel {
         let id = arguments["id"] as? String,
         let prompt = arguments["prompt"] as? String,
         let instructions = arguments["instructions"] as? String,
-        let streaming = arguments["streaming"] as? Bool,
         activeRequests[id] == nil
       else {
         result(FlutterError(code: "invalid_request", message: "Invalid Kaiwe inference request.", details: nil))
@@ -62,12 +73,9 @@ final class AppleInferenceChannel {
           let text = try await generate(
             prompt: prompt,
             instructions: instructions,
-            streaming: streaming,
             maximumTokens: maximumTokens,
             cloudModel: cloudModel
-          ) { accumulatedText in
-            channel.invokeMethod("output", arguments: ["id": id, "text": accumulatedText])
-          }
+          )
           try Task.checkCancellation()
           result(text)
         } catch is CancellationError {
@@ -88,17 +96,18 @@ final class AppleInferenceChannel {
   private func generate(
     prompt: String,
     instructions: String,
-    streaming: Bool,
     maximumTokens: Int?,
-    cloudModel: String?,
-    onOutput: (String) -> Void
+    cloudModel: String?
   ) async throws -> String {
     guard #available(iOS 26.0, macOS 26.0, *) else { throw ModelUnavailable() }
 
     let session: LanguageModelSession
     if let cloudModel {
       guard #available(iOS 27.0, macOS 27.0, *) else { throw ModelUnavailable() }
-      let ai = FirebaseAI.firebaseAI(backend: .googleAI())
+      // Flutter initializes the default app and activates its App Check
+      // provider before invoking this method.
+      guard let app = FirebaseApp.app() else { throw ModelUnavailable() }
+      let ai = FirebaseAI.firebaseAI(app: app, backend: .googleAI())
       session = LanguageModelSession(
         model: ai.geminiLanguageModel(name: cloudModel),
         instructions: instructions
@@ -110,17 +119,7 @@ final class AppleInferenceChannel {
     }
 
     let options = GenerationOptions(maximumResponseTokens: maximumTokens)
-    if !streaming {
-      return try await session.respond(to: prompt, options: options).content
-    }
-
-    var text = ""
-    for try await snapshot in session.streamResponse(to: prompt, options: options) {
-      try Task.checkCancellation()
-      text = snapshot.content
-      onOutput(text)
-    }
-    return text
+    return try await session.respond(to: prompt, options: options).content
   }
 
   private struct ModelUnavailable: Error {}
