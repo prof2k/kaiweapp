@@ -1330,6 +1330,9 @@ class _LessonRunnerSection extends StatelessWidget {
                 for (final block in lessonBlocks) ...[
                   _PlaygroundBlock(
                     block: block,
+                    inlineFeedback: _showsInlineFeedback(viewModel, block)
+                        ? viewModel.feedback
+                        : null,
                     working: viewModel.working,
                     complete: viewModel.isBlockComplete(block),
                     correct: viewModel.isBlockCorrect(block),
@@ -1352,6 +1355,7 @@ class _LessonRunnerSection extends StatelessWidget {
                     onImage: () => viewModel.answerImage(block),
                   ),
                   if (viewModel.feedbackBlockId == block.id &&
+                      !_showsInlineFeedback(viewModel, block) &&
                       (viewModel.feedback != null ||
                           viewModel.feedbackStatus != null))
                     KeyedSubtree(
@@ -1697,6 +1701,7 @@ class _PlaygroundBlock extends StatefulWidget {
     required this.onText,
     required this.onAudio,
     required this.onImage,
+    this.inlineFeedback,
   });
 
   final LessonBlock block;
@@ -1712,6 +1717,7 @@ class _PlaygroundBlock extends StatefulWidget {
   final ValueChanged<String> onText;
   final VoidCallback onAudio;
   final VoidCallback onImage;
+  final String? inlineFeedback;
 
   @override
   State<_PlaygroundBlock> createState() => _PlaygroundBlockState();
@@ -1747,6 +1753,7 @@ class _PlaygroundBlockState extends State<_PlaygroundBlock> {
         selectedChoiceIndexes: widget.selectedChoiceIndexes,
         onChoice: widget.onChoice,
         onSubmit: widget.onChoiceSubmit,
+        feedback: widget.inlineFeedback,
       ),
       LessonBlockType.textInput => _InputBlock(
         block: block,
@@ -1799,6 +1806,7 @@ class _MultipleChoiceBlock extends StatelessWidget {
     required this.selectedChoiceIndexes,
     required this.onChoice,
     required this.onSubmit,
+    this.feedback,
   });
 
   final LessonBlock block;
@@ -1809,6 +1817,7 @@ class _MultipleChoiceBlock extends StatelessWidget {
   final Set<int> selectedChoiceIndexes;
   final ValueChanged<int> onChoice;
   final VoidCallback onSubmit;
+  final String? feedback;
 
   @override
   Widget build(BuildContext context) {
@@ -1845,26 +1854,49 @@ class _MultipleChoiceBlock extends StatelessWidget {
               style: TextStyle(color: KaiweColors.mutedInk),
             ),
           ],
-          const SizedBox(height: 16),
-          for (var index = 0; index < question.options.length; index++)
+          const SizedBox(height: 24),
+          for (var index = 0; index < question.options.length; index++) ...[
+            if (index > 0)
+              const Divider(height: 13, thickness: 1, color: Color(0xFFDADAD6)),
+            KaiweAnswerButton(
+              key: ValueKey('playground-choice:${block.id}:$index'),
+              index: index,
+              label: question.options[index],
+              enabled: !working && !complete,
+              selected: selectedChoiceIndexes.contains(index),
+              incorrect:
+                  correct == false &&
+                  selectedChoiceIndexes.contains(index) &&
+                  !(question.correctIndexes.isNotEmpty
+                      ? question.correctIndexes.contains(index)
+                      : question.correctIndex == index),
+              multiSelect: multiSelect,
+              explanation:
+                  !multiSelect &&
+                      selectedChoiceIndexes.length == 1 &&
+                      selectedChoiceIndexes.contains(index)
+                  ? feedback
+                  : null,
+              explanationKey: ValueKey('playground-feedback:${block.id}'),
+              onTap: () => onChoice(index),
+            ),
+          ],
+          if (multiSelect && feedback != null && feedback!.trim().isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: KaiweAnswerButton(
-                key: ValueKey('playground-choice:${block.id}:$index'),
-                label: question.options[index],
-                enabled: !working && !complete,
-                selected: selectedChoiceIndexes.contains(index),
-                incorrect:
-                    correct == false &&
-                    selectedChoiceIndexes.contains(index) &&
-                    !(question.correctIndexes.isNotEmpty
-                        ? question.correctIndexes.contains(index)
-                        : question.correctIndex == index),
-                multiSelect: multiSelect,
-                onTap: () => onChoice(index),
+              key: ValueKey('playground-feedback:${block.id}'),
+              padding: const EdgeInsets.fromLTRB(15, 14, 15, 0),
+              child: KaiweCourseText(
+                feedback!,
+                style: KaiweLessonTypography.body.copyWith(
+                  height: 1.5,
+                  color: correct == true
+                      ? const Color(0xFF197836)
+                      : const Color(0xFFB3261E),
+                ),
               ),
             ),
-          if (multiSelect)
+          if (multiSelect) ...[
+            const SizedBox(height: 16),
             Align(
               alignment: Alignment.centerRight,
               child: KaiweActionButton(
@@ -1875,6 +1907,7 @@ class _MultipleChoiceBlock extends StatelessWidget {
                 onTap: onSubmit,
               ),
             ),
+          ],
         ],
       ),
     );
@@ -2026,67 +2059,131 @@ class KaiweAnswerButton extends StatelessWidget {
     required this.label,
     required this.enabled,
     required this.onTap,
+    this.index = 0,
     this.selected = false,
     this.incorrect = false,
     this.multiSelect = false,
+    this.explanation,
+    this.explanationKey,
     super.key,
   });
 
   final String label;
   final bool enabled;
   final VoidCallback onTap;
+  final int index;
   final bool selected;
   final bool incorrect;
   final bool multiSelect;
 
+  /// Why this answer is right or wrong, shown directly under the option.
+  final String? explanation;
+  final Key? explanationKey;
+
+  static const _wrongInk = Color(0xFFB3261E);
+  static const _rightInk = Color(0xFF197836);
+  static const _rightFill = Color(0xFF45AC64);
+
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      enabled: enabled,
-      selected: selected,
-      child: Material(
-        color: incorrect
-            ? KaiweColors.red.withValues(alpha: .10)
-            : selected
-            ? KaiweColors.greenSoft
-            : Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        child: InkWell(
-          onTap: enabled ? onTap : null,
-          borderRadius: BorderRadius.circular(18),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: KaiweCourseText(
-                    label,
-                    style: KaiweLessonTypography.body,
+    final answered = selected && !multiSelect;
+    final correct = answered && !incorrect;
+    final ink = incorrect
+        ? _wrongInk
+        : correct
+        ? _rightInk
+        : KaiweColors.ink;
+    final letter = String.fromCharCode(65 + index % 26);
+    final marker = multiSelect
+        ? Icon(
+            selected ? Icons.check_box : Icons.check_box_outline_blank,
+            size: 26,
+            color: KaiweColors.ink,
+          )
+        : Container(
+            width: 30,
+            height: 30,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: incorrect
+                  ? _wrongInk.withValues(alpha: .9)
+                  : correct
+                  ? _rightFill.withValues(alpha: .9)
+                  : null,
+              border: answered
+                  ? null
+                  : Border.all(color: KaiweColors.ink.withValues(alpha: .9)),
+            ),
+            child: incorrect
+                ? const Icon(Icons.close, size: 16, color: Colors.white)
+                : Text(
+                    letter,
+                    style: KaiweLessonTypography.body.copyWith(
+                      height: 1,
+                      color: correct ? Colors.white : KaiweColors.ink,
+                    ),
                   ),
+          );
+    final note = explanation?.trim();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          button: true,
+          enabled: enabled,
+          selected: selected,
+          child: Material(
+            color: incorrect
+                ? const Color(0xFFFBECEA)
+                : selected
+                ? Colors.white
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              onTap: enabled ? onTap : null,
+              borderRadius: BorderRadius.circular(14),
+              hoverColor: Colors.white.withValues(alpha: .7),
+              child: Padding(
+                padding: const EdgeInsets.all(15),
+                child: Row(
+                  spacing: 20,
+                  children: [
+                    marker,
+                    Expanded(
+                      child: KaiweCourseText(
+                        label,
+                        style: KaiweLessonTypography.body.copyWith(
+                          fontWeight: FontWeight.w500,
+                          height: 1.5,
+                          color: ink,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                Icon(
-                  multiSelect
-                      ? selected
-                            ? Icons.check_box
-                            : Icons.check_box_outline_blank
-                      : incorrect
-                      ? Icons.close
-                      : selected
-                      ? Icons.check
-                      : Icons.arrow_forward,
-                  size: 18,
-                  color: incorrect
-                      ? KaiweColors.red
-                      : selected
-                      ? KaiweColors.deepGreen
-                      : KaiweColors.ink,
-                ),
-              ],
+              ),
             ),
           ),
         ),
-      ),
+        if (note != null && note.isNotEmpty)
+          Padding(
+            key: explanationKey,
+            padding: const EdgeInsets.fromLTRB(65, 10, 30, 6),
+            child: Semantics(
+              liveRegion: true,
+              child: KaiweCourseText(
+                note,
+                style: KaiweLessonTypography.body.copyWith(
+                  fontSize: 13.5,
+                  height: 1.5,
+                  letterSpacing: -.26,
+                  color: incorrect ? _wrongInk : _rightInk,
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -2283,3 +2380,12 @@ class _CheckingIndicatorState extends State<_CheckingIndicator>
     return .25 + .75 * (phase < .5 ? phase * 2 : (1 - phase) * 2);
   }
 }
+
+/// Local multiple-choice results explain themselves under the chosen answer;
+/// AI-checked answers keep the Kaiwe AI feedback card.
+bool _showsInlineFeedback(PlaygroundViewModel viewModel, LessonBlock block) =>
+    block.type == LessonBlockType.multipleChoice &&
+    viewModel.feedbackBlockId == block.id &&
+    !viewModel.evaluating &&
+    viewModel.feedbackStatus == null &&
+    viewModel.feedbackRoute == null;
