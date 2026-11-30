@@ -85,6 +85,15 @@ class _StudioAiEditing {
     );
     token.throwIfCancelled();
     final response = result.response;
+    final wantsAddition =
+        RegExp(
+          r'\b(add|insert|append|include)\b',
+          caseSensitive: false,
+        ).hasMatch(instruction) &&
+        !RegExp(
+          r'\b(replace|rewrite|remove|delete)\b',
+          caseSensitive: false,
+        ).hasMatch(instruction);
     final edits = response.actions
         .where(
           (action) => switch (action.type) {
@@ -121,7 +130,12 @@ class _StudioAiEditing {
       for (final action in actions) {
         next = services.actionApplier.apply(
           next,
-          _scopedAction(action, baseline, scopedTarget),
+          _scopedAction(
+            action,
+            baseline,
+            scopedTarget,
+            wantsAddition: wantsAddition,
+          ),
           preserveExistingIds: true,
         );
       }
@@ -236,8 +250,9 @@ class _StudioAiEditing {
   AiEditAction _scopedAction(
     AiEditAction action,
     LessonDraft lesson,
-    KaiweAiEditTarget target,
-  ) {
+    KaiweAiEditTarget target, {
+    required bool wantsAddition,
+  }) {
     final scope = _scopedBlocks(lesson, target);
     final id = action.targetId.isEmpty ? target.blockId ?? '' : action.targetId;
     final block = scope.where((block) => block.id == id).firstOrNull;
@@ -259,6 +274,16 @@ class _StudioAiEditing {
         if (block != null &&
             action.value.trim().isNotEmpty &&
             block.question == null) {
+          if (_headingLevel(block.type) != null) {
+            if (wantsAddition) {
+              return _addBelowHeading(action.value, block, lesson, scope);
+            }
+            if (action.value.trim().contains('\n')) {
+              throw StateError(
+                'Kaiwe AI tried to put lesson content in a heading. Ask for an insertion below the heading.',
+              );
+            }
+          }
           return _replaceText(block, action.value);
         }
       case AiEditActionType.insertContentBlock:
@@ -307,6 +332,42 @@ class _StudioAiEditing {
     }
     throw StateError(
       'Kaiwe AI returned a change outside the active editing scope.',
+    );
+  }
+
+  AiEditAction _addBelowHeading(
+    String proposed,
+    LessonBlock heading,
+    LessonDraft lesson,
+    List<LessonBlock> scope,
+  ) {
+    final section = _scopedBlocks(
+      lesson,
+      KaiweAiEditTarget(
+        kind: KaiweAiEditTargetKind.block,
+        label: '',
+        blockId: heading.id,
+      ),
+    ).where(scope.contains).toList();
+    String normalized(String text) =>
+        _plainAiTitle(text).replaceAll(RegExp(r'\s+'), ' ').trim();
+    final existing = section
+        .map((item) => normalized(_aiBlockText(item)))
+        .toSet();
+    final text = proposed
+        .trim()
+        .split(RegExp(r'\r?\n[ \t]*\r?\n'))
+        .where((part) => !existing.contains(normalized(part)))
+        .join('\n\n');
+    if (text.trim().isEmpty) {
+      throw StateError('Kaiwe AI did not provide new content to add.');
+    }
+    return AiEditAction(
+      type: AiEditActionType.insertContentBlock,
+      lessonId: lesson.id,
+      referenceId: section.last.id,
+      position: 'after',
+      payload: {'type': 'markdown', 'text': text},
     );
   }
 

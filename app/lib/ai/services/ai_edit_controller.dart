@@ -177,6 +177,7 @@ class KaiweAiEditController {
         'Use targetType block or selection for replacements and section for additions. '
         'For requested additions, return insert_after with targetId set to the last relevant block ID '
         'in scope, lessonId set to its lesson, and content containing the actual new Markdown. '
+        'Keep existing headings and paragraphs when adding content. '
         'For replacements, return apply_edit with targetId and replacementText. '
         'Put the edit itself in the action and a short description in message. '
         'In list blocks, preserve unchanged items and return one unmarked item per line. '

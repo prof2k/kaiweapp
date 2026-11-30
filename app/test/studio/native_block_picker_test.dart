@@ -220,6 +220,27 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      await submit('Add one more example to this section.');
+      final document = find.byKey(const ValueKey('lesson-document'));
+      final newExample = find.descendant(
+        of: document,
+        matching: find.text('Compare equal slices of bread.'),
+      );
+      final practice = find.descendant(
+        of: document,
+        matching: find.text('Practice'),
+      );
+      expect(find.descendant(of: document, matching: heading), findsOneWidget);
+      expect(find.text('Share a cake.'), findsOneWidget);
+      expect(newExample, findsOneWidget);
+      expect(
+        tester.getTopLeft(newExample).dy,
+        lessThan(tester.getTopLeft(practice).dy),
+      );
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(newExample, findsNothing);
+
       await submit('Do something.');
       expect(find.text('Apply'), findsOneWidget);
       await submit('Yes, go ahead.');
@@ -508,6 +529,25 @@ class _ListEditClient implements InferenceClient {
   @override
   Future<InferenceResponse> complete(InferenceRequest request) async {
     lastRequest = request;
+    if (request.prompt.contains('Add one more example to this section.')) {
+      return InferenceResponse(
+        route: route,
+        text: '',
+        structured: const {
+          'message': 'Added a bread example.',
+          'summary': 'Sharing examples',
+          'actions': [
+            {
+              'action': 'apply_edit',
+              'targetType': 'block',
+              'targetId': 'h-Examples',
+              'replacementText':
+                  'Share a cake.\nSplit some grapes.\n\nCompare equal slices of bread.',
+            },
+          ],
+        },
+      );
+    }
     final confirm = request.prompt.contains('Yes, go ahead.');
     return InferenceResponse(
       route: route,
