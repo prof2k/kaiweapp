@@ -68,12 +68,15 @@ class AskKaiweAiBar extends StatefulWidget {
     this.conversation,
     this.panel = false,
     super.key,
-  });
+  }) : floating = false,
+       composerFocusNode = null;
 
   const AskKaiweAiBar.panel({
     this.hintText = 'Ask Fyre anything about this course...',
     this.emptyText =
         'Ask for a rewrite, a clearer objective, or a quick check on this draft.',
+    this.floating = false,
+    this.composerFocusNode,
     this.onSubmitted,
     this.onClose,
     this.conversation,
@@ -85,6 +88,8 @@ class AskKaiweAiBar extends StatefulWidget {
   final KaiweAiTextSubmit? onSubmitted;
   final VoidCallback? onClose;
   final bool panel;
+  final bool floating;
+  final FocusNode? composerFocusNode;
   final KaiweAiConversation? conversation;
 
   @override
@@ -154,6 +159,7 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
                       _handleComposerKey(event, _controller, _sendText),
                   child: TextField(
                     controller: _controller,
+                    onTapOutside: (_) => FocusScope.of(context).unfocus(),
                     minLines: 1,
                     maxLines: 3,
                     textInputAction: TextInputAction.send,
@@ -214,13 +220,15 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
 
   Widget _buildPanel() {
     return Container(
-      height: double.infinity,
+      height: widget.floating ? null : double.infinity,
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(34),
+        borderRadius: BorderRadius.circular(widget.floating ? 28 : 34),
       ),
       child: Column(
+        mainAxisSize: widget.floating ? MainAxisSize.min : MainAxisSize.max,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -260,12 +268,12 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
               );
             },
           ),
-          Expanded(
+          Flexible(
+            fit: widget.floating ? FlexFit.loose : FlexFit.tight,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 18),
               child: _messages.isEmpty && !working && status == null
-                  ? Align(
-                      alignment: Alignment.topLeft,
+                  ? SingleChildScrollView(
                       child: Text(
                         widget.emptyText,
                         style: const TextStyle(
@@ -278,6 +286,7 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
                   : NotificationListener<ScrollNotification>(
                       onNotification: _trackConversationScroll,
                       child: ListView.builder(
+                        shrinkWrap: widget.floating,
                         key: const ValueKey('ask-kaiweAi-conversation'),
                         controller: _conversationController,
                         padding: EdgeInsets.zero,
@@ -322,6 +331,8 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
                         _handleComposerKey(event, _controller, _sendText),
                     child: TextField(
                       controller: _controller,
+                      focusNode: widget.composerFocusNode,
+                      onTapOutside: (_) => FocusScope.of(context).unfocus(),
                       minLines: 1,
                       maxLines: 3,
                       textInputAction: TextInputAction.send,

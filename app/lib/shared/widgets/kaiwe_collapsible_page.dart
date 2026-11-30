@@ -28,6 +28,7 @@ class KaiweCollapsiblePage extends StatelessWidget {
           SliverPersistentHeader(
             pinned: true,
             delegate: _KaiwePageHeaderDelegate(
+              topInset: MediaQuery.paddingOf(context).top,
               title: title,
               subtitle: subtitle,
               action: action,
@@ -53,11 +54,13 @@ class KaiweCollapsiblePage extends StatelessWidget {
 
 class _KaiwePageHeaderDelegate extends SliverPersistentHeaderDelegate {
   const _KaiwePageHeaderDelegate({
+    required this.topInset,
     required this.title,
     required this.subtitle,
     this.action,
   });
 
+  final double topInset;
   final String title;
   final String subtitle;
   final Widget? action;
@@ -70,10 +73,10 @@ class _KaiwePageHeaderDelegate extends SliverPersistentHeaderDelegate {
   static const _backButtonSize = 31.0;
 
   @override
-  double get maxExtent => _maxExtent;
+  double get maxExtent => _maxExtent + topInset;
 
   @override
-  double get minExtent => _minExtent;
+  double get minExtent => _minExtent + topInset;
 
   @override
   Widget build(
@@ -82,7 +85,7 @@ class _KaiwePageHeaderDelegate extends SliverPersistentHeaderDelegate {
     bool overlapsContent,
   ) {
     final progress = (shrinkOffset / (maxExtent - minExtent)).clamp(0.0, 1.0);
-    final titleTop = _lerp(168, 103, progress);
+    final titleTop = topInset + _lerp(168, 103, progress);
     final titleSize = _lerp(42, 24, progress);
     final subtitleOpacity = (1 - progress * 1.6).clamp(0.0, 1.0);
 
@@ -179,7 +182,8 @@ class _KaiwePageHeaderDelegate extends SliverPersistentHeaderDelegate {
 
   @override
   bool shouldRebuild(covariant _KaiwePageHeaderDelegate oldDelegate) {
-    return title != oldDelegate.title ||
+    return topInset != oldDelegate.topInset ||
+        title != oldDelegate.title ||
         subtitle != oldDelegate.subtitle ||
         action != oldDelegate.action;
   }

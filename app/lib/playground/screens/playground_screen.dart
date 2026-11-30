@@ -27,6 +27,9 @@ import '../../studio/models/studio_course.dart';
 import '../view_models/playground_view_model.dart';
 
 const _phoneWidth = 600.0;
+const _studentFyreEmptyText =
+    'Stuck or curious? Ask Fyre for a hint, a simpler explanation, '
+    'or another example from this lesson.';
 
 bool _isPhone(BuildContext context) =>
     MediaQuery.sizeOf(context).width < _phoneWidth;
@@ -677,8 +680,8 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
   int _lessonTransition = 0;
   String activeTab = 'learn';
   bool _showAi = true;
+  final _sideFyreFocus = FocusNode();
   final _mobileConversation = KaiweAiConversation();
-  final _summaryConversation = KaiweAiConversation();
   final _celebratedLessons = <String>{};
   bool _openingMastery = false;
   OverlayEntry? _confettiOverlay;
@@ -718,6 +721,7 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
   @override
   void dispose() {
     widget.viewModel.removeListener(_checkMastery);
+    _sideFyreFocus.dispose();
     _removeConfetti();
     _scrollController.removeListener(_handleScrollOffsetChanged);
     _scrollController.dispose();
@@ -795,73 +799,82 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                     .toDouble();
                 return Stack(
                   children: [
-                    NotificationListener<UserScrollNotification>(
-                      onNotification: _handleUserScroll,
-                      child: CustomScrollView(
-                        controller: _scrollController,
-                        slivers: [
-                          SliverPersistentHeader(
-                            pinned: true,
-                            delegate: heroDelegate,
-                          ),
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              padding: EdgeInsets.fromLTRB(
-                                contentLeft,
-                                contentTopPadding,
-                                showSideChat
-                                    ? sideChatWidth + sideChatGap
-                                    : compact
-                                    ? CompactPlaygroundHeroLayout.gutter
-                                    : 50,
-                                contentBottomPadding,
-                              ),
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    maxWidth: 930,
-                                    minHeight:
-                                        _transitionContentHeight ??
-                                        math.max(
-                                          0.0,
-                                          viewport.maxHeight +
-                                              _lessonScrollFloor -
-                                              heroDelegate.maxExtent -
-                                              contentTopPadding -
-                                              contentBottomPadding,
-                                        ),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      _LessonRunnerSection(
-                                        anchorKey: _learnKey,
-                                        cardKey: _lessonCardKey,
-                                        viewModel: viewModel,
-                                        onLessonSelected: _selectLesson,
-                                        onStageChanged: _changeStage,
-                                        onAdvanceStage: _advanceStage,
-                                        onQuizHelp: (block) =>
-                                            _openAiSheet(question: block),
-                                        summaryChat: SizedBox(
-                                          height: 420,
-                                          child: AskKaiweAiBar.panel(
-                                            conversation: _summaryConversation,
-                                            hintText:
-                                                'Ask Fyre about this lesson...',
-                                            onSubmitted: _askKaiweAi,
+                    GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: () => FocusScope.of(context).unfocus(),
+                      child: NotificationListener<UserScrollNotification>(
+                        onNotification: _handleUserScroll,
+                        child: CustomScrollView(
+                          controller: _scrollController,
+                          slivers: [
+                            SliverPersistentHeader(
+                              pinned: true,
+                              delegate: heroDelegate,
+                            ),
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  contentLeft,
+                                  contentTopPadding,
+                                  showSideChat
+                                      ? sideChatWidth + sideChatGap
+                                      : compact
+                                      ? CompactPlaygroundHeroLayout.gutter
+                                      : 50,
+                                  contentBottomPadding,
+                                ),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: 930,
+                                      minHeight:
+                                          _transitionContentHeight ??
+                                          math.max(
+                                            0.0,
+                                            viewport.maxHeight +
+                                                _lessonScrollFloor -
+                                                heroDelegate.maxExtent -
+                                                contentTopPadding -
+                                                contentBottomPadding,
                                           ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        _LessonRunnerSection(
+                                          anchorKey: _learnKey,
+                                          cardKey: _lessonCardKey,
+                                          viewModel: viewModel,
+                                          onLessonSelected: _selectLesson,
+                                          onStageChanged: _changeStage,
+                                          onAdvanceStage: _advanceStage,
+                                          onQuizHelp: (block) =>
+                                              _openAiSheet(question: block),
+                                          onAskFyre: () {
+                                            if (compact) {
+                                              _openAiSheet();
+                                            } else {
+                                              setState(() => _showAi = true);
+                                              WidgetsBinding.instance
+                                                  .addPostFrameCallback((_) {
+                                                    if (mounted) {
+                                                      _sideFyreFocus
+                                                          .requestFocus();
+                                                    }
+                                                  });
+                                            }
+                                          },
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                     if (showSideChat)
@@ -873,9 +886,9 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                         child: SafeArea(
                           left: false,
                           child: AskKaiweAiBar.panel(
+                            composerFocusNode: _sideFyreFocus,
                             hintText: 'Ask for a hint...',
-                            emptyText:
-                                'Stuck or curious? Ask Fyre for a hint, a simpler explanation, or another example from this lesson.',
+                            emptyText: _studentFyreEmptyText,
                             onSubmitted: _askKaiweAi,
                             onClose: () => setState(() => _showAi = false),
                           ),
@@ -947,12 +960,14 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
   }
 
   Future<void> _openAiSheet({LessonBlock? question}) async {
+    FocusScope.of(context).unfocus();
     final conversation = question == null
         ? _mobileConversation
         : KaiweAiConversation();
     await showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
+      requestFocus: false,
       barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       barrierColor: Colors.black.withValues(alpha: .35),
       pageBuilder: (sheetContext, _, _) => Stack(
@@ -968,36 +983,36 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
           SafeArea(
             child: AnimatedPadding(
               duration: const Duration(milliseconds: 180),
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+              padding: EdgeInsets.fromLTRB(
+                16,
+                16,
+                16,
+                16 + MediaQuery.viewInsetsOf(sheetContext).bottom,
               ),
               child: Align(
                 alignment: Alignment.bottomCenter,
-                heightFactor: 1,
-                child: FractionallySizedBox(
-                  heightFactor: .92,
-                  widthFactor: 1,
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 680),
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: AskKaiweAiBar.panel(
-                          conversation: conversation,
-                          hintText: 'Ask for a hint...',
-                          emptyText: question == null
-                              ? 'Ask for a simpler explanation or another example.'
-                              : 'Ask for help thinking through this question.',
-                          onSubmitted: (message, token, progress) =>
-                              _askKaiweAi(
-                                message,
-                                token,
-                                progress,
-                                question: question,
-                              ),
-                          onClose: () => Navigator.of(sheetContext).pop(),
+                child: LayoutBuilder(
+                  builder: (context, constraints) => ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: 680,
+                      minHeight: constraints.maxHeight * .6,
+                    ),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: AskKaiweAiBar.panel(
+                        floating: true,
+                        conversation: conversation,
+                        hintText: 'Ask for a hint...',
+                        emptyText: question == null
+                            ? _studentFyreEmptyText
+                            : 'Ask for help thinking through this question.',
+                        onSubmitted: (message, token, progress) => _askKaiweAi(
+                          message,
+                          token,
+                          progress,
+                          question: question,
                         ),
+                        onClose: () => Navigator.of(sheetContext).pop(),
                       ),
                     ),
                   ),
@@ -1375,7 +1390,7 @@ class _LessonRunnerSection extends StatelessWidget {
     required this.onAdvanceStage,
     required this.onStageChanged,
     required this.onQuizHelp,
-    required this.summaryChat,
+    required this.onAskFyre,
   });
 
   final GlobalKey anchorKey;
@@ -1385,7 +1400,7 @@ class _LessonRunnerSection extends StatelessWidget {
   final VoidCallback onAdvanceStage;
   final ValueChanged<LessonStage> onStageChanged;
   final ValueChanged<LessonBlock> onQuizHelp;
-  final Widget summaryChat;
+  final VoidCallback onAskFyre;
 
   @override
   Widget build(BuildContext context) {
@@ -1441,10 +1456,19 @@ class _LessonRunnerSection extends StatelessWidget {
                   ],
                 ),
                 if (stage == LessonStage.notes) ...notes,
-                if (stage != LessonStage.notes && notes.isNotEmpty)
+                if (stage == LessonStage.summary ||
+                    (stage == LessonStage.quiz && notes.isNotEmpty))
                   ExpansionTile(
                     key: ValueKey((lesson.id, stage)),
-                    title: const Text('Notes'),
+                    tilePadding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    title: Semantics(
+                      header: true,
+                      child: Text(
+                        'Notes',
+                        style: KaiweLessonTypography.section,
+                      ),
+                    ),
                     childrenPadding: const EdgeInsets.only(bottom: 16),
                     children: [
                       Column(
@@ -1455,21 +1479,70 @@ class _LessonRunnerSection extends StatelessWidget {
                     ],
                   ),
                 if (stage == LessonStage.summary) ...[
-                  Container(
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      color: KaiweColors.greenSoft,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: KaiweCourseText(
-                      _lessonSummary(lesson, lessonBlocks),
-                    ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 12,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: const Text(
+                          'Summary',
+                          style: KaiweLessonTypography.section,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: KaiweColors.greenSoft,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: KaiweCourseText(
+                          _lessonSummary(lesson, lessonBlocks),
+                        ),
+                      ),
+                    ],
                   ),
-                  const Text(
-                    'Do you have a question?',
-                    style: KaiweLessonTypography.title,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 12,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: const Text(
+                          'Do you have a question?',
+                          style: KaiweLessonTypography.section,
+                        ),
+                      ),
+                      Material(
+                        color: const Color(0xFFF5F6F4),
+                        borderRadius: BorderRadius.circular(28),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(28),
+                          onTap: onAskFyre,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(18, 8, 8, 8),
+                            child: Row(
+                              children: [
+                                const Expanded(
+                                  child: Text(
+                                    'Ask Fyre about this lesson…',
+                                    style: TextStyle(fontSize: 14),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                const CircleAvatar(
+                                  radius: 21,
+                                  backgroundColor: KaiweColors.ink,
+                                  foregroundColor: Colors.white,
+                                  child: Icon(Icons.arrow_upward),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  summaryChat,
                 ],
                 if (stage == LessonStage.quiz) ...[
                   for (final block in lessonBlocks.where(_isQuizBlock)) ...[
@@ -1534,13 +1607,23 @@ class _LessonRunnerSection extends StatelessWidget {
           ),
           if (stage != LessonStage.quiz)
             Padding(
-              padding: const EdgeInsets.only(top: 18),
+              padding: EdgeInsets.only(
+                top: KaiweLessonTypography.gap,
+                right: _usesCompactPlayground(context) ? 72 : 0,
+              ),
               child: Align(
                 alignment: Alignment.centerRight,
-                child: KaiweActionButton(
-                  label: 'I understand',
-                  enabled: true,
-                  onTap: onAdvanceStage,
+                child: SizedBox(
+                  width: _usesCompactPlayground(context)
+                      ? double.infinity
+                      : null,
+                  child: KaiweActionButton(
+                    label: stage == LessonStage.summary
+                        ? 'Next: Quiz'
+                        : 'I understand',
+                    enabled: true,
+                    onTap: onAdvanceStage,
+                  ),
                 ),
               ),
             ),
