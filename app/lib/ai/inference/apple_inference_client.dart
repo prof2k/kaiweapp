@@ -82,7 +82,7 @@ class AppleInferenceClient implements InferenceClient {
     final client = _cloudModel;
     if (client == null || !await client.isAvailable) {
       throw const InferenceUnavailableException(
-        'Cloud inference is unavailable in this build. Check the Firebase configuration and try again.',
+        'Cloud AI is not configured for this run. Launch Kaiwe with the Firebase settings file (--dart-define-from-file) to use the cloud model.',
       );
     }
     request.cancellationToken?.throwIfCancelled();
