@@ -1825,11 +1825,9 @@ class _MultipleChoiceBlock extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(40, 30, 40, 40),
       decoration: BoxDecoration(
-        color: const Color(0xFFF0F0EE),
+        color: complete ? _completeCardColor : const Color(0xFFF0F0EE),
         borderRadius: BorderRadius.circular(30),
-        border: Border.all(
-          color: complete ? KaiweColors.green : const Color(0xFFE1E1E1),
-        ),
+        border: complete ? null : Border.all(color: const Color(0xFFE1E1E1)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1902,6 +1900,7 @@ class _MultipleChoiceBlock extends StatelessWidget {
               child: KaiweActionButton(
                 key: ValueKey('playground-multi-submit:${block.id}'),
                 label: complete ? 'Checked' : 'Check answers',
+                done: complete,
                 enabled:
                     !working && !complete && selectedChoiceIndexes.isNotEmpty,
                 onTap: onSubmit,
@@ -1934,11 +1933,8 @@ class _InputBlock extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: KaiweColors.paperLight,
+        color: complete ? _completeCardColor : KaiweColors.paperLight,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: complete ? KaiweColors.green : Colors.transparent,
-        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1953,6 +1949,10 @@ class _InputBlock extends StatelessWidget {
             minLines: 2,
             maxLines: 4,
             enabled: !complete,
+            style: KaiweLessonTypography.body.copyWith(
+              height: 1.5,
+              color: KaiweColors.ink,
+            ),
             decoration: InputDecoration(
               filled: true,
               fillColor: Colors.white,
@@ -1968,6 +1968,7 @@ class _InputBlock extends StatelessWidget {
             alignment: Alignment.centerRight,
             child: KaiweActionButton(
               label: complete ? 'Checked' : 'Check',
+              done: complete,
               enabled: !working && !complete,
               onTap: onSubmit,
             ),
@@ -2004,11 +2005,8 @@ class _ActionBlock extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: KaiweColors.paperLight,
+        color: complete ? _completeCardColor : KaiweColors.paperLight,
         borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: complete ? KaiweColors.green : Colors.transparent,
-        ),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -2029,6 +2027,7 @@ class _ActionBlock extends StatelessWidget {
             key: actionKey,
             label: label,
             enabled: enabled && !working && !complete,
+            done: complete,
             onTap: onTap,
           );
           if (constraints.maxWidth < 520) {
@@ -2193,6 +2192,7 @@ class KaiweActionButton extends StatelessWidget {
     required this.label,
     required this.enabled,
     required this.onTap,
+    this.done = false,
     super.key,
   });
 
@@ -2200,22 +2200,47 @@ class KaiweActionButton extends StatelessWidget {
   final bool enabled;
   final VoidCallback onTap;
 
+  /// The check passed: solid green with a check mark.
+  final bool done;
+
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: enabled ? KaiweColors.yellowBright : KaiweColors.line,
+      color: done
+          ? KaiweColors.green
+          : enabled
+          ? KaiweColors.yellowBright
+          : KaiweColors.line,
       borderRadius: BorderRadius.circular(18),
       child: InkWell(
-        onTap: enabled ? onTap : null,
+        onTap: enabled && !done ? onTap : null,
         borderRadius: BorderRadius.circular(18),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-          child: Text(label),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 8,
+            children: [
+              if (done) const Icon(Icons.check, size: 18, color: Colors.white),
+              Text(
+                label,
+                style: done
+                    ? const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w500,
+                      )
+                    : null,
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
+
+/// Completed checks sit on a very light green card with no border.
+const _completeCardColor = Color(0xFFEFF8F2);
 
 class _TutorFeedback extends StatelessWidget {
   const _TutorFeedback({
