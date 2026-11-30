@@ -241,6 +241,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(newExample, findsNothing);
 
+      await submit('Add another classroom example.');
+      expect(find.text('Retry'), findsOneWidget);
+      expect(
+        find.descendant(of: document, matching: find.text('Example 2')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: document, matching: find.text('Share a cake.')),
+        findsOneWidget,
+      );
+
       await submit('Do something.');
       expect(find.text('Apply'), findsOneWidget);
       await submit('Yes, go ahead.');
@@ -529,6 +540,23 @@ class _ListEditClient implements InferenceClient {
   @override
   Future<InferenceResponse> complete(InferenceRequest request) async {
     lastRequest = request;
+    if (request.prompt.contains('Add another classroom example.')) {
+      return InferenceResponse(
+        route: route,
+        text: '',
+        structured: const {
+          'message': 'Added a second example.',
+          'summary': 'Sharing examples',
+          'actions': [
+            {
+              'action': 'insert_after',
+              'targetId': 'h-Examples',
+              'content': '# Example 2\n\nShare a cake.\nSplit some grapes.',
+            },
+          ],
+        },
+      );
+    }
     if (request.prompt.contains('Add one more example to this section.')) {
       return InferenceResponse(
         route: route,

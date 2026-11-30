@@ -94,6 +94,16 @@ class _StudioAiEditing {
           r'\b(replace|rewrite|remove|delete)\b',
           caseSensitive: false,
         ).hasMatch(instruction);
+    final wantsNewExample =
+        wantsAddition &&
+        RegExp(
+          r'\b(example|scenario)s?\b',
+          caseSensitive: false,
+        ).hasMatch(instruction) &&
+        !RegExp(
+          r'\b(duplicate|copy exactly)\b',
+          caseSensitive: false,
+        ).hasMatch(instruction);
     final edits = response.actions
         .where(
           (action) => switch (action.type) {
@@ -135,6 +145,7 @@ class _StudioAiEditing {
             baseline,
             scopedTarget,
             wantsAddition: wantsAddition,
+            wantsNewExample: wantsNewExample,
           ),
           preserveExistingIds: true,
         );
@@ -252,6 +263,7 @@ class _StudioAiEditing {
     LessonDraft lesson,
     KaiweAiEditTarget target, {
     required bool wantsAddition,
+    required bool wantsNewExample,
   }) {
     final scope = _scopedBlocks(lesson, target);
     final id = action.targetId.isEmpty ? target.blockId ?? '' : action.targetId;
@@ -276,7 +288,13 @@ class _StudioAiEditing {
             block.question == null) {
           if (_headingLevel(block.type) != null) {
             if (wantsAddition) {
-              return _addBelowHeading(action.value, block, lesson, scope);
+              return _addBelowHeading(
+                action.value,
+                block,
+                lesson,
+                scope,
+                stripExampleHeadings: wantsNewExample,
+              );
             }
             if (action.value.trim().contains('\n')) {
               throw StateError(
@@ -309,14 +327,31 @@ class _StudioAiEditing {
                 action.lessonId == lesson.id ||
                 scope.any((block) => block.id == action.lessonId)) &&
             (anchor == null || scope.any((block) => block.id == anchor))) {
-          final payload = action.type == AiEditActionType.append
+          var payload = action.type == AiEditActionType.append
               ? {'type': 'markdown', 'text': action.value}
               : action.payload;
+          final example = payload['text'] ?? payload['content'];
+          if (wantsNewExample &&
+              payload['type'] == 'markdown' &&
+              example is String) {
+            final text = _newSectionText(
+              example,
+              scope,
+              stripExampleHeadings: true,
+            );
+            payload = {'type': 'markdown', 'text': text};
+          }
+          final afterSection =
+              wantsNewExample &&
+              anchor != null &&
+              anchor == target.blockId &&
+              scope.isNotEmpty &&
+              _headingLevel(scope.first.type) != null;
           return AiEditAction(
             type: AiEditActionType.insertContentBlock,
             lessonId: lesson.id,
             referenceId:
-                anchor ??
+                (afterSection ? scope.last.id : anchor) ??
                 targetSection ??
                 (restricted ? scope.lastOrNull?.id : null),
             position: 'after',
@@ -339,8 +374,9 @@ class _StudioAiEditing {
     String proposed,
     LessonBlock heading,
     LessonDraft lesson,
-    List<LessonBlock> scope,
-  ) {
+    List<LessonBlock> scope, {
+    required bool stripExampleHeadings,
+  }) {
     final section = _scopedBlocks(
       lesson,
       KaiweAiEditTarget(
@@ -349,6 +385,27 @@ class _StudioAiEditing {
         blockId: heading.id,
       ),
     ).where(scope.contains).toList();
+    return AiEditAction(
+      type: AiEditActionType.insertContentBlock,
+      lessonId: lesson.id,
+      referenceId: section.last.id,
+      position: 'after',
+      payload: {
+        'type': 'markdown',
+        'text': _newSectionText(
+          proposed,
+          section,
+          stripExampleHeadings: stripExampleHeadings,
+        ),
+      },
+    );
+  }
+
+  String _newSectionText(
+    String proposed,
+    List<LessonBlock> section, {
+    required bool stripExampleHeadings,
+  }) {
     String normalized(String text) =>
         _plainAiTitle(text).replaceAll(RegExp(r'\s+'), ' ').trim();
     final existing = section
@@ -357,18 +414,24 @@ class _StudioAiEditing {
     final text = proposed
         .trim()
         .split(RegExp(r'\r?\n[ \t]*\r?\n'))
-        .where((part) => !existing.contains(normalized(part)))
+        .map(
+          (part) => stripExampleHeadings
+              ? part
+                    .replaceFirst(RegExp(r'^#{1,6}[ \t]+[^\r\n]*(\r?\n|$)'), '')
+                    .trim()
+              : part,
+        )
+        .where(
+          (part) =>
+              part.trim().isNotEmpty && !existing.contains(normalized(part)),
+        )
         .join('\n\n');
     if (text.trim().isEmpty) {
-      throw StateError('Kaiwe AI did not provide new content to add.');
+      throw StateError(
+        'Kaiwe AI repeated content already in this section. Try again for different material.',
+      );
     }
-    return AiEditAction(
-      type: AiEditActionType.insertContentBlock,
-      lessonId: lesson.id,
-      referenceId: section.last.id,
-      position: 'after',
-      payload: {'type': 'markdown', 'text': text},
-    );
+    return text;
   }
 
   Future<void> _commit(
