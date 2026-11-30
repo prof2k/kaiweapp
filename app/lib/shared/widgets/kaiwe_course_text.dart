@@ -11,6 +11,8 @@ class KaiweCourseText extends StatelessWidget {
     this.maxLines,
     this.overflow,
     this.inlineOnly = false,
+    this.strutStyle,
+    this.textHeightBehavior,
     super.key,
   });
 
@@ -20,6 +22,8 @@ class KaiweCourseText extends StatelessWidget {
   final int? maxLines;
   final TextOverflow? overflow;
   final bool inlineOnly;
+  final StrutStyle? strutStyle;
+  final TextHeightBehavior? textHeightBehavior;
 
   static final _inlineMarkdown = _combinePatterns(
     MarkdownComponent.inlineComponents,
@@ -47,6 +51,8 @@ class KaiweCourseText extends StatelessWidget {
         textAlign: textAlign,
         maxLines: maxLines,
         overflow: overflow,
+        strutStyle: strutStyle,
+        textHeightBehavior: textHeightBehavior,
       );
     }
 

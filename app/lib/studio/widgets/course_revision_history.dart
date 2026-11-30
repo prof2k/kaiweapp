@@ -32,6 +32,8 @@ extension _CourseRevisionHistoryActions on _DraftEditorScreenState {
     );
     if (!(confirmed ?? false) || !mounted) return;
 
+    await _flushDocumentEdits();
+    if (!mounted) return;
     final revisionRepository = KaiweScope.of(context).courseRevisionRepository;
     final restored = revisionRepository.buildRestoredPackage(
       current: package,
@@ -42,6 +44,8 @@ extension _CourseRevisionHistoryActions on _DraftEditorScreenState {
       revisionSummary:
           'Restored version from ${_formatRevisionTimestamp(revision.createdAt)}',
     );
+    if (!mounted) return;
+    await _reloadRestoredWorkspace();
     if (!mounted) return;
     historyNavigator.pop();
     ScaffoldMessenger.of(context).showSnackBar(

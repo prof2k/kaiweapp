@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show BoxHeightStyle, BoxWidthStyle;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kaiwe/ai/inference/inference_client.dart';
 import 'package:kaiwe/ai/inference/inference_router.dart';
 import 'package:kaiwe/ai/services/course_generation_service.dart';
 import 'package:kaiwe/app/kaiwe_services.dart';
+import 'package:kaiwe/app/theme/kaiwe_theme.dart';
 import 'package:kaiwe/data/repositories/draft_editor_progress_store.dart';
 import 'package:kaiwe/data/repositories/learn_package_store.dart';
 import 'package:kaiwe/domain/models/learn_package.dart';
@@ -17,6 +20,309 @@ import 'package:kaiwe/studio/models/studio_course.dart';
 import 'package:kaiwe/studio/screens/draft_editor_screen.dart';
 
 void main() {
+  for (final type in [
+    LessonBlockType.paragraph,
+    LessonBlockType.bulletList,
+    LessonBlockType.multipleChoice,
+  ]) {
+    testWidgets('${type.name} shows its latest text when focus moves', (
+      tester,
+    ) async {
+      const edited = 'Share the cake.';
+      const original = '$edited Remove this sentence.';
+      final block = type == LessonBlockType.multipleChoice
+          ? LessonBlock(
+              id: 'quiz',
+              type: type,
+              question: const QuestionBlock(
+                id: 'question',
+                question: original,
+                options: ['Halves', 'Quarters'],
+                correctIndex: 0,
+                hint: '',
+              ),
+            )
+          : LessonBlock(
+              id: 'text',
+              type: type,
+              text: type == LessonBlockType.bulletList
+                  ? '$original\nSplit the grapes.'
+                  : original,
+            );
+      await _pumpModuleEditor(tester, package: _packageWithFirstBlock(block));
+      await _focusBlock(tester, original);
+      await tester.enterText(
+        _fieldWithText(block.text ?? original),
+        type == LessonBlockType.bulletList
+            ? '$edited\nSplit the grapes.'
+            : edited,
+      );
+      await tester.pump();
+      await _focusBlock(tester, _otherBlockText);
+
+      expect(find.text(edited), findsOneWidget);
+      expect(find.text(original), findsNothing);
+      expect(_fieldWithText(edited), findsNothing);
+      if (type == LessonBlockType.bulletList) {
+        expect(find.text('Split the grapes.'), findsOneWidget);
+      }
+    });
+  }
+
+  testWidgets('blurred edits survive parent rebuild and undo and redo', (
+    tester,
+  ) async {
+    final package = _packageWithFirstBlock(_originalParagraph);
+    final store = _DelayedLearnPackageStore([package]);
+    final rebuildParent = ValueNotifier(0);
+    addTearDown(rebuildParent.dispose);
+    await _pumpModuleEditor(
+      tester,
+      package: package,
+      packageStore: store,
+      rebuildParent: rebuildParent,
+    );
+    await _focusBlock(tester, _originalParagraph.text!);
+    await tester.enterText(
+      _fieldWithText(_originalParagraph.text!),
+      _editedText,
+    );
+    await tester.pump();
+    await _focusBlock(tester, _otherBlockText);
+
+    rebuildParent.value++;
+    await tester.pump();
+    expect(store.saveCalls, 0);
+    expect(find.text(_editedText), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    rebuildParent.value++;
+    await tester.pump();
+    expect(find.text(_editedText), findsOneWidget);
+    expect(
+      store.packages.single.course.lessons.first.blocks.first.text,
+      _editedText,
+    );
+
+    Future<void> undoOrRedo({bool redo = false}) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      if (redo) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      if (redo) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    await undoOrRedo();
+    expect(find.text(_originalParagraph.text!), findsOneWidget);
+    expect(find.text(_editedText), findsNothing);
+    await undoOrRedo(redo: true);
+    expect(find.text(_editedText), findsOneWidget);
+    expect(find.text(_originalParagraph.text!), findsNothing);
+  });
+
+  testWidgets('applying AI to another block keeps a pending human edit', (
+    tester,
+  ) async {
+    final package = _packageWithFirstBlock(_originalParagraph);
+    final store = _DelayedLearnPackageStore([package]);
+    await _pumpModuleEditor(
+      tester,
+      package: package,
+      packageStore: store,
+      client: _ListEditClient(),
+    );
+    await _bringIntoView(tester, find.text('Edit with Kaiwe AI'));
+    await _focusBlock(tester, _originalParagraph.text!);
+    await tester.enterText(
+      _fieldWithText(_originalParagraph.text!),
+      _editedText,
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('Edit with Kaiwe AI'));
+    await tester.pump();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Ask Kaiwe AI…'),
+      'Rewrite the second block.',
+    );
+    await tester.tap(find.byTooltip('Send instruction'));
+    expect(store.saveCalls, 0);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    final document = find.byKey(const ValueKey('lesson-document'));
+    expect(
+      find.descendant(
+        of: document,
+        matching: find.text('A rewritten second block.'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: document, matching: find.text(_editedText)),
+      findsOneWidget,
+    );
+    expect(
+      store.packages.single.course.lessons.first.blocks.first.text,
+      _editedText,
+    );
+  });
+
+  testWidgets('an explicit revision restore replaces the open lesson', (
+    tester,
+  ) async {
+    final package = _packageWithFirstBlock(_originalParagraph);
+    await _pumpModuleEditor(
+      tester,
+      package: package,
+      packageStore: MemoryLearnPackageStore([package]),
+    );
+    await _focusBlock(tester, _originalParagraph.text!);
+    await tester.enterText(
+      _fieldWithText(_originalParagraph.text!),
+      _editedText,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await _focusBlock(tester, _otherBlockText);
+    expect(find.text(_editedText), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('course-revision-history')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Restore this version'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirm-revision-restore')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(_originalParagraph.text!), findsOneWidget);
+    expect(find.text(_editedText), findsNothing);
+  });
+
+  testWidgets('switching lessons flushes edits before the debounce', (
+    tester,
+  ) async {
+    final package = _packageWithFirstBlock(_originalParagraph);
+    final store = _DelayedLearnPackageStore([package]);
+    await _pumpModuleEditor(tester, package: package, packageStore: store);
+    await _bringIntoView(tester, find.text('Next Lesson'));
+    await _focusBlock(tester, _originalParagraph.text!);
+    await tester.enterText(
+      _fieldWithText(_originalParagraph.text!),
+      _editedText,
+    );
+    await tester.pump();
+    expect(store.saveCalls, 0);
+
+    await tester.tap(find.text('Next Lesson'));
+    await tester.pump();
+    expect(store.saveCalls, 1);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      store.packages.single.course.lessons.first.blocks.first.text,
+      _editedText,
+    );
+    expect(find.text(_editedText), findsNothing);
+  });
+
+  testWidgets('popping the route waits for pending document edits', (
+    tester,
+  ) async {
+    final package = _packageWithFirstBlock(_originalParagraph);
+    final store = _DelayedLearnPackageStore([package]);
+    final navigatorKey = GlobalKey<NavigatorState>();
+    await _pumpModuleEditor(
+      tester,
+      package: package,
+      packageStore: store,
+      navigatorKey: navigatorKey,
+    );
+    await _focusBlock(tester, _originalParagraph.text!);
+    await tester.enterText(
+      _fieldWithText(_originalParagraph.text!),
+      _editedText,
+    );
+    await tester.pump();
+    unawaited(navigatorKey.currentState!.maybePop());
+    await tester.pump();
+    expect(store.saveCalls, 1);
+    expect(find.byType(DraftEditorScreen), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.byType(DraftEditorScreen), findsNothing);
+    expect(
+      store.packages.single.course.lessons.first.blocks.first.text,
+      _editedText,
+    );
+  });
+
+  testWidgets('focusing a paragraph keeps glyph positions and line breaks', (
+    tester,
+  ) async {
+    const text =
+        'Learners can compare equal pieces of cake and fruit while '
+        'they use the same number of pieces to describe each whole. '
+        'Each group can draw a diagram to show how they know.';
+    await tester.runAsync(
+      () => (FontLoader(
+        'DM Sans',
+      )..addFont(rootBundle.load('assets/fonts/DMSans-Variable.ttf'))).load(),
+    );
+    await _pumpModuleEditor(
+      tester,
+      package: _packageWithFirstBlock(_originalParagraph.copyWith(text: text)),
+      useKaiweTheme: true,
+    );
+    final view = find.text(text);
+    await _bringIntoView(tester, view);
+    final paragraph = tester.renderObject<RenderParagraph>(view);
+    const tolerance = .5;
+    final origin = paragraph.localToGlobal(Offset.zero);
+    final height = paragraph.size.height;
+    final width = paragraph.size.width;
+    final all = TextSelection(baseOffset: 0, extentOffset: text.length);
+    final lines = paragraph.getBoxesForSelection(all);
+    final glyphs = [
+      for (var offset = 0; offset < text.length; offset++)
+        if (text[offset] != ' ')
+          TextSelection(baseOffset: offset, extentOffset: offset + 1),
+    ];
+    final positions = [
+      for (final glyph in glyphs)
+        paragraph.getBoxesForSelection(glyph).single.toRect(),
+    ];
+    expect(lines.length, greaterThan(1));
+
+    await tester.tap(view);
+    await tester.pump();
+    final field = tester
+        .state<EditableTextState>(
+          find.descendant(
+            of: _fieldWithText(text),
+            matching: find.byType(EditableText),
+          ),
+        )
+        .renderEditable;
+    expect(field.size.height, closeTo(height, tolerance));
+    expect(field.size.width - field.cursorWidth - 1, closeTo(width, tolerance));
+    expect(
+      (field.localToGlobal(Offset.zero) - origin).distance,
+      lessThan(tolerance),
+    );
+    field.selectionHeightStyle = BoxHeightStyle.tight;
+    field.selectionWidthStyle = BoxWidthStyle.tight;
+    for (var index = 0; index < glyphs.length; index++) {
+      final focused = field.getBoxesForSelection(glyphs[index]).single.toRect();
+      expect(focused.left, closeTo(positions[index].left, tolerance));
+      expect(focused.right, closeTo(positions[index].right, tolerance));
+      expect(focused.top, closeTo(positions[index].top, tolerance));
+      expect(focused.bottom, closeTo(positions[index].bottom, tolerance));
+    }
+  });
+
   testWidgets('insert control opens the block picker and adds a quiz', (
     tester,
   ) async {
@@ -447,12 +753,56 @@ Finder _answerFields() {
   );
 }
 
+const _editedText = 'Keep the first sentence.';
+const _otherBlockText = 'This is the second block.';
+const _originalParagraph = LessonBlock(
+  id: 'p-Human',
+  type: LessonBlockType.paragraph,
+  text: '$_editedText Remove this sentence.',
+);
+
+LearnPackage _packageWithFirstBlock(LessonBlock block) {
+  final sample = buildSampleFractionsPackage();
+  return sample.copyWith(
+    course: sample.course.copyWith(
+      lessons: [
+        sample.course.lessons.first.copyWith(
+          blocks: [
+            block,
+            const LessonBlock(
+              id: 'p-Ai',
+              type: LessonBlockType.paragraph,
+              text: _otherBlockText,
+            ),
+          ],
+        ),
+        ...sample.course.lessons.skip(1),
+      ],
+    ),
+  );
+}
+
+Finder _fieldWithText(String text) => find.byWidgetPredicate(
+  (widget) => widget is TextField && widget.controller?.text == text,
+);
+
+Future<void> _focusBlock(WidgetTester tester, String text) async {
+  final block = find.text(text);
+  await _bringIntoView(tester, block);
+  await tester.tap(block);
+  await tester.pump();
+  await tester.pump();
+}
+
 Future<void> _pumpModuleEditor(
   WidgetTester tester, {
   LearnPackage? package,
   LearnPackageStore? packageStore,
   int? completedModuleCount,
   InferenceClient? client,
+  ValueNotifier<int>? rebuildParent,
+  GlobalKey<NavigatorState>? navigatorKey,
+  bool useKaiweTheme = false,
 }) async {
   await tester.binding.setSurfaceSize(const Size(1400, 1000));
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -470,23 +820,39 @@ Future<void> _pumpModuleEditor(
       lessonPlanStatus: DraftLessonPlanStatus.ready,
     ),
   });
+  Widget editor() => DraftEditorScreen(
+    course: StudioCourse.fromLearnPackage(activePackage),
+    package: activePackage,
+  );
+  final screen = KaiweScope(
+    services: KaiweServices(
+      draftEditorProgressStore: progressStore,
+      learnPackageStore: packageStore,
+      inferenceRouter: client == null
+          ? null
+          : InferenceRouter(clients: [client]),
+    ),
+    child: rebuildParent == null
+        ? editor()
+        : ValueListenableBuilder(
+            valueListenable: rebuildParent,
+            builder: (context, _, _) => editor(),
+          ),
+  );
   await tester.pumpWidget(
     MaterialApp(
-      home: KaiweScope(
-        services: KaiweServices(
-          draftEditorProgressStore: progressStore,
-          learnPackageStore: packageStore,
-          inferenceRouter: client == null
-              ? null
-              : InferenceRouter(clients: [client]),
-        ),
-        child: DraftEditorScreen(
-          course: StudioCourse.fromLearnPackage(activePackage),
-          package: activePackage,
-        ),
-      ),
+      theme: useKaiweTheme ? buildKaiweTheme() : null,
+      navigatorKey: navigatorKey,
+      home: navigatorKey == null ? screen : const Scaffold(),
     ),
   );
+  if (navigatorKey != null) {
+    unawaited(
+      navigatorKey.currentState!.push(
+        MaterialPageRoute<void>(builder: (context) => screen),
+      ),
+    );
+  }
   for (var i = 0; i < 8; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
@@ -504,9 +870,9 @@ Future<void> _bringIntoView(WidgetTester tester, Finder target) async {
   for (var i = 0; i < 8; i++) {
     final rect = tester.getRect(target);
     if (rect.top >= 260 && rect.bottom <= 940) return;
-    await tester.drag(
-      find.byType(CustomScrollView).first,
-      Offset(0, rect.top > 940 ? -400 : 400),
+    await tester.dragFrom(
+      const Offset(32, 660),
+      Offset(0, (600 - rect.center.dy).clamp(-400, 400)),
     );
     await tester.pump(const Duration(milliseconds: 100));
   }
@@ -554,6 +920,23 @@ class _ListEditClient implements InferenceClient {
   @override
   Future<InferenceResponse> complete(InferenceRequest request) async {
     lastRequest = request;
+    if (request.prompt.contains('Rewrite the second block.')) {
+      return InferenceResponse(
+        route: route,
+        text: '',
+        structured: const {
+          'message': 'Rewrote the second block.',
+          'actions': [
+            {
+              'action': 'apply_edit',
+              'targetType': 'block',
+              'targetId': 'p-Ai',
+              'replacementText': 'A rewritten second block.',
+            },
+          ],
+        },
+      );
+    }
     if (request.prompt.contains('Add another classroom example.')) {
       return InferenceResponse(
         route: route,
