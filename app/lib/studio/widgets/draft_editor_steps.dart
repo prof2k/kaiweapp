@@ -1312,18 +1312,70 @@ class _GeneratingStarState extends State<_GeneratingStar>
   }
 }
 
-class _SettingsStep extends StatelessWidget {
-  const _SettingsStep({required this.package, required this.onNext});
+class _SettingsStep extends StatefulWidget {
+  const _SettingsStep({
+    required this.package,
+    required this.onNext,
+    required this.onPackageChanged,
+  });
 
   final LearnPackage package;
   final VoidCallback onNext;
 
+  final Future<void> Function(LearnPackage) onPackageChanged;
+
+  @override
+  State<_SettingsStep> createState() => _SettingsStepState();
+}
+
+class _SettingsStepState extends State<_SettingsStep> {
+  double? _pendingThreshold;
+  bool _saving = false;
+
+  Future<void> _saveThreshold(double value) async {
+    final package = widget.package;
+    setState(() => _saving = true);
+    try {
+      await widget.onPackageChanged(
+        package.copyWith(
+          course: package.course.copyWith(
+            masteryRule: MasteryRule(
+              threshold: value / 100,
+              requiredCorrectAnswers:
+                  package.course.masteryRule.requiredCorrectAnswers,
+            ),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not save the mastery threshold.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _pendingThreshold = null;
+          _saving = false;
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final package = widget.package;
+    final threshold =
+        _pendingThreshold ?? package.course.masteryRule.threshold * 100;
     return _StepScaffold(
       title: 'Settings',
       eyebrow: 'Tune mastery, language, and classroom behavior.',
-      onNext: onNext,
+      onNext: () {
+        if (!_saving) widget.onNext();
+      },
       child: Container(
         padding: const EdgeInsets.all(36),
         decoration: BoxDecoration(
@@ -1332,9 +1384,30 @@ class _SettingsStep extends StatelessWidget {
         ),
         child: Column(
           children: [
-            _SettingsRow(
-              label: 'Mastery threshold',
-              value: '${(package.course.masteryRule.threshold * 100).round()}%',
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Mastery threshold',
+                    style: TextStyle(fontSize: 16),
+                  ),
+                ),
+                Text(
+                  '${threshold.round()}%',
+                  style: const TextStyle(fontSize: 16),
+                ),
+              ],
+            ),
+            Slider(
+              min: 50,
+              max: 100,
+              divisions: 10,
+              value: threshold.clamp(50.0, 100.0),
+              semanticFormatterCallback: (value) => '${value.round()}%',
+              onChanged: _saving
+                  ? null
+                  : (value) => setState(() => _pendingThreshold = value),
+              onChangeEnd: _saveThreshold,
             ),
             _SettingsRow(
               label: 'Tutor language',

@@ -671,6 +671,10 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
   double _lastScrollOffset = 0;
   double _scrollOffset = 0;
   final _learnKey = GlobalKey();
+  final _lessonCardKey = GlobalKey();
+  double? _transitionContentHeight;
+  double _lessonScrollFloor = 0;
+  int _lessonTransition = 0;
   String activeTab = 'learn';
   bool _showAi = true;
   final _mobileConversation = KaiweAiConversation();
@@ -750,6 +754,8 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
               builder: (context, viewport) {
                 const sideChatWidth = 376.0;
                 const sideChatGap = 54.0;
+                const contentTopPadding = 28.0;
+                const contentBottomPadding = 150.0;
                 final course = _studentCourse(viewModel.package);
                 final compactLayout = compact
                     ? _compactHeroLayout(context, viewport.maxWidth, course)
@@ -802,19 +808,29 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                             child: Padding(
                               padding: EdgeInsets.fromLTRB(
                                 contentLeft,
-                                28,
+                                contentTopPadding,
                                 showSideChat
                                     ? sideChatWidth + sideChatGap
                                     : compact
                                     ? CompactPlaygroundHeroLayout.gutter
                                     : 50,
-                                150,
+                                contentBottomPadding,
                               ),
                               child: Align(
                                 alignment: Alignment.centerLeft,
                                 child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
+                                  constraints: BoxConstraints(
                                     maxWidth: 930,
+                                    minHeight:
+                                        _transitionContentHeight ??
+                                        math.max(
+                                          0.0,
+                                          viewport.maxHeight +
+                                              _lessonScrollFloor -
+                                              heroDelegate.maxExtent -
+                                              contentTopPadding -
+                                              contentBottomPadding,
+                                        ),
                                   ),
                                   child: Column(
                                     crossAxisAlignment:
@@ -822,6 +838,7 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                                     children: [
                                       _LessonRunnerSection(
                                         anchorKey: _learnKey,
+                                        cardKey: _lessonCardKey,
                                         viewModel: viewModel,
                                         onLessonSelected: _selectLesson,
                                         onStageChanged: _changeStage,
@@ -877,6 +894,7 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
   bool _handleUserScroll(UserScrollNotification notification) {
     final direction = notification.direction;
     final offset = notification.metrics.pixels;
+    if (_transitionContentHeight != null) return false;
     final shouldShow = offset <= 8 || direction == ScrollDirection.forward;
     final shouldHide = offset > 8 && direction == ScrollDirection.reverse;
     if (shouldShow != _showTopChrome && (shouldShow || shouldHide)) {
@@ -893,6 +911,7 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
     if ((offset - _scrollOffset).abs() > .5) {
       setState(() => _scrollOffset = offset);
     }
+    if (_transitionContentHeight != null) return;
     final shouldShow = offset <= 8 || delta < -3;
     final shouldHide = offset > 8 && delta > 3;
     if (shouldShow != _showTopChrome && (shouldShow || shouldHide)) {
@@ -1012,23 +1031,44 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
     );
   }
 
-  Future<void> _selectLesson(int index) async {
-    final previousIndex = widget.viewModel.selectedLessonIndex;
-    await widget.viewModel.selectLesson(index);
-    if (!mounted || widget.viewModel.selectedLessonIndex == previousIndex) {
+  Future<void> _selectLesson(int index, {bool startAtNotes = false}) async {
+    final model = widget.viewModel;
+    if (index == model.selectedLessonIndex || !model.isLessonUnlocked(index)) {
       return;
     }
-    _returnToLessonTop();
+    final transition = _holdLessonScrollExtent();
+    try {
+      await model.selectLesson(index);
+      if (mounted && startAtNotes && transition == _lessonTransition) {
+        model.showLessonStage(LessonStage.notes);
+      }
+    } finally {
+      if (mounted && transition == _lessonTransition) {
+        _returnToLessonTop(transition);
+      }
+    }
   }
 
   void _changeStage(LessonStage stage) {
+    if (stage == widget.viewModel.selectedStage) return;
+    final transition = _holdLessonScrollExtent();
     widget.viewModel.showLessonStage(stage);
-    _returnToLessonTop();
+    _returnToLessonTop(transition);
   }
 
   void _advanceStage() {
+    final transition = _holdLessonScrollExtent();
     widget.viewModel.advanceLessonStage();
-    _returnToLessonTop();
+    _returnToLessonTop(transition);
+  }
+
+  int _holdLessonScrollExtent() {
+    final position = _scrollController.position;
+    // Keep the current offset valid while the replacement content lays out.
+    setState(() {
+      _transitionContentHeight = position.pixels + position.viewportDimension;
+    });
+    return ++_lessonTransition;
   }
 
   void _checkMastery() {
@@ -1078,8 +1118,7 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
     if (next == null) {
       Navigator.of(context).pop();
     } else {
-      await _selectLesson(nextIndex);
-      if (mounted) _changeStage(LessonStage.notes);
+      await _selectLesson(nextIndex, startAtNotes: true);
     }
   }
 
@@ -1109,19 +1148,38 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
     _confettiOverlay = null;
   }
 
-  void _returnToLessonTop() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      _setTopChromeVisible(true);
-      if (MediaQuery.maybeOf(context)?.disableAnimations ?? false) {
-        _scrollController.jumpTo(0);
-        return;
+  void _returnToLessonTop(int transition) {
+    _setTopChromeVisible(true);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || transition != _lessonTransition) return;
+      try {
+        final card = _lessonCardKey.currentContext?.findRenderObject();
+        if (card is! RenderBox || !_scrollController.hasClients) {
+          return;
+        }
+        final viewport = RenderAbstractViewport.of(card);
+        final position = _scrollController.position;
+        // getOffsetToReveal already accounts for pinned sliver obstructions.
+        final target = (viewport.getOffsetToReveal(card, 0).offset - 16).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        );
+        // Short stages still need enough scroll range to align the card.
+        _lessonScrollFloor = target;
+        if (MediaQuery.disableAnimationsOf(context)) {
+          position.jumpTo(target);
+        } else {
+          await position.animateTo(
+            target,
+            duration: const Duration(milliseconds: 350),
+            curve: Curves.easeOutCubic,
+          );
+        }
+      } finally {
+        if (mounted && transition == _lessonTransition) {
+          setState(() => _transitionContentHeight = null);
+        }
       }
-      _scrollController.animateTo(
-        0,
-        duration: const Duration(milliseconds: 500),
-        curve: Curves.easeOutCubic,
-      );
     });
   }
 
@@ -1311,6 +1369,7 @@ class _OverviewSection extends StatelessWidget {
 class _LessonRunnerSection extends StatelessWidget {
   const _LessonRunnerSection({
     required this.anchorKey,
+    required this.cardKey,
     required this.viewModel,
     required this.onLessonSelected,
     required this.onAdvanceStage,
@@ -1320,6 +1379,7 @@ class _LessonRunnerSection extends StatelessWidget {
   });
 
   final GlobalKey anchorKey;
+  final GlobalKey cardKey;
   final PlaygroundViewModel viewModel;
   final ValueChanged<int> onLessonSelected;
   final VoidCallback onAdvanceStage;
@@ -1347,12 +1407,14 @@ class _LessonRunnerSection extends StatelessWidget {
           _LessonRail(viewModel: viewModel, onLessonSelected: onLessonSelected),
           const SizedBox(height: 24),
           Container(
+            key: cardKey,
             padding: EdgeInsets.all(phone ? 20 : 40),
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(phone ? 28 : 40),
             ),
             child: Column(
+              key: const ValueKey('playground-lesson-card-content'),
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: KaiweLessonTypography.gap,
               children: [

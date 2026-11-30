@@ -628,6 +628,7 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
               ),
               child: _SettingsStep(
                 package: widget.package,
+                onPackageChanged: widget.onPackageChanged,
                 onNext: widget.onStepCompleted,
               ),
             ),

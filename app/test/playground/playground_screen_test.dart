@@ -15,6 +15,7 @@ import 'package:kaiwe/domain/models/lesson_block.dart';
 import 'package:kaiwe/domain/sample/sample_fractions_package.dart';
 import 'package:kaiwe/playground/screens/playground_screen.dart';
 import 'package:kaiwe/playground/view_models/playground_view_model.dart';
+import 'package:kaiwe/shared/widgets/course_hero_header.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -93,6 +94,9 @@ void main() {
     expect(find.text('Divide into equal parts.'), findsOneWidget);
     expect(wrongChoice, findsNothing);
     await _understand(tester);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    _expectLessonCardBelowHeader(tester);
     expect(find.text('Do you have a question?'), findsOneWidget);
     expect(find.text('Look for equal parts.'), findsOneWidget);
     expect(find.text('Teaching Sequence'), findsNothing);
@@ -153,6 +157,9 @@ void main() {
     await tester.tap(find.text('Start'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 650));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    _expectLessonCardBelowHeader(tester);
     expect(viewModel.selectedLessonIndex, 1);
     expect(viewModel.selectedStage, LessonStage.notes);
   });
@@ -580,4 +587,23 @@ class _WidgetMediaCaptureService implements StudentMediaCaptureService {
 
   @override
   Future<void> dispose() async {}
+}
+
+void _expectLessonCardBelowHeader(WidgetTester tester) {
+  final header = find.descendant(
+    of: find.byType(StudentLessonScreen),
+    matching: find.byType(SliverPersistentHeader),
+  );
+  final card = find
+      .ancestor(
+        of: find.byKey(const ValueKey('playground-lesson-card-content')),
+        matching: find.byType(Container),
+      )
+      .first;
+  final headerEnd = tester
+      .getBottomLeft(
+        find.descendant(of: header, matching: find.byType(CourseHeroHeader)),
+      )
+      .dy;
+  expect(tester.getTopLeft(card).dy - headerEnd, closeTo(16, 1));
 }

@@ -22,6 +22,7 @@ import '../../domain/models/ai_edit.dart';
 import '../../domain/models/learn_asset.dart';
 import '../../domain/models/learn_package.dart';
 import '../../domain/models/lesson_block.dart';
+import '../../domain/models/mastery_rule.dart';
 import '../../domain/models/tutor_goal.dart';
 import '../../domain/services/learn_codec.dart';
 import '../../domain/services/learn_document.dart';
@@ -792,8 +793,6 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
         return _CourseExportModal(
           courseTitle: package.course.title,
           onExportLearn: _exportLearnPackage,
-          onExportPdf: _exportPdfPackage,
-          onOpenLocation: _openExportLocation,
         );
       },
     );
@@ -926,26 +925,6 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
       exportPath = path;
     });
     return path;
-  }
-
-  Future<String?> _exportPdfPackage() async {
-    final services = KaiweScope.of(context);
-    final sourcePackage = await _packageReadyForExport();
-    final normalizedPackage = LearnDocument.fromPackage(
-      sourcePackage,
-    ).toLearnPackage();
-    final validation = const LearnValidator().validate(
-      normalizedPackage,
-      level: LearnValidationLevel.preview,
-    );
-    if (!validation.isValid) {
-      throw Exception(validation.issues.map((i) => i.message).join(' '));
-    }
-    return services.fileService.exportPdf(normalizedPackage);
-  }
-
-  Future<void> _openExportLocation(String path) async {
-    await KaiweScope.of(context).fileService.openLocation(path);
   }
 
   Future<List<DraftSourceItem>> _pickImageSources() async {

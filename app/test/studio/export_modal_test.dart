@@ -8,7 +8,9 @@ import 'package:kaiwe/studio/models/studio_course.dart';
 import 'package:kaiwe/studio/screens/draft_editor_screen.dart';
 
 void main() {
-  testWidgets('final export button opens export choices', (tester) async {
+  testWidgets('final export button opens the white download dialog', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(1400, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final package = buildSampleFractionsPackage();
@@ -42,8 +44,14 @@ void main() {
     await tester.tap(find.text('Export'));
     await tester.pumpAndSettle();
 
+    expect(
+      tester.widget<Dialog>(find.byType(Dialog)).backgroundColor,
+      Colors.white,
+    );
+    expect(find.text('Cancel'), findsNothing);
+    expect(find.byTooltip('Close'), findsOneWidget);
     expect(find.text('Export course'), findsOneWidget);
-    expect(find.text('Download .learn'), findsNWidgets(2));
-    expect(find.text('Print / Export PDF'), findsOneWidget);
+    expect(find.text('Download .learn'), findsOneWidget);
+    expect(find.text('Print / Export PDF'), findsNothing);
   });
 }
