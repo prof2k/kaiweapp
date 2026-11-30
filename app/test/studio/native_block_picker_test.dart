@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kaiwe/ai/services/course_generation_service.dart';
 import 'package:kaiwe/app/kaiwe_services.dart';
@@ -18,6 +19,8 @@ void main() {
     const paragraph =
         'When we share food, paper, or shapes into equal pieces, each piece can be described with a fraction.';
     await _bringIntoView(tester, find.text(paragraph));
+    await tester.tap(find.text(paragraph));
+    await tester.pump();
     final insert = find.byKey(const ValueKey('native-insert-block-2'));
     await _bringIntoView(tester, insert);
     await tester.tap(insert);
@@ -84,6 +87,74 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Add answer'), findsOneWidget);
+  });
+
+  testWidgets('keyboard edits flow through the document and undo and redo', (
+    tester,
+  ) async {
+    await _pumpModuleEditor(tester);
+    const original =
+        'When we share food, paper, or shapes into equal pieces, each piece can be described with a fraction.';
+    await _bringIntoView(tester, find.text(original));
+    await tester.tap(find.text(original));
+    await tester.pump();
+
+    TextEditingController controller() {
+      return tester
+          .widget<EditableText>(
+            find.byWidgetPredicate(
+              (widget) => widget is EditableText && widget.focusNode.hasFocus,
+            ),
+          )
+          .controller;
+    }
+
+    Future<void> key(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+      await tester.pump();
+    }
+
+    controller().selection = const TextSelection.collapsed(
+      offset: original.length,
+    );
+    await key(LogicalKeyboardKey.enter);
+    expect(controller().text, isEmpty);
+    await key(LogicalKeyboardKey.backspace);
+    expect(controller().text, original);
+    expect(controller().selection.baseOffset, original.length);
+
+    await key(LogicalKeyboardKey.enter);
+    tester.testTextInput.enterText('New example');
+    await tester.pump();
+    controller().selection = const TextSelection.collapsed(offset: 0);
+    await key(LogicalKeyboardKey.backspace);
+    expect(controller().text, '${original}New example');
+    expect(controller().selection.baseOffset, original.length);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await key(LogicalKeyboardKey.keyZ);
+    expect(controller().text, original);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await key(LogicalKeyboardKey.keyZ);
+    expect(controller().text, '${original}New example');
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+
+    await key(LogicalKeyboardKey.enter);
+    tester.testTextInput.enterText('- First item');
+    await tester.pump();
+    await tester.pump();
+    expect(controller().text, 'First item');
+    await key(LogicalKeyboardKey.enter);
+    expect(controller().text, 'First item\n');
+    await key(LogicalKeyboardKey.enter);
+    expect(controller().text, isEmpty);
+    await key(LogicalKeyboardKey.arrowUp);
+    expect(controller().text, 'First item');
+
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('normal-speed typing coalesces into one autosave', (

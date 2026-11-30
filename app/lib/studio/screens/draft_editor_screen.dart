@@ -21,12 +21,10 @@ import '../../domain/models/course_draft.dart';
 import '../../domain/models/ai_edit.dart';
 import '../../domain/models/learn_asset.dart';
 import '../../domain/models/learn_package.dart';
-import '../../domain/models/learn_patch.dart';
 import '../../domain/models/lesson_block.dart';
 import '../../domain/models/tutor_goal.dart';
 import '../../domain/services/learn_codec.dart';
 import '../../domain/services/learn_document.dart';
-import '../../domain/services/learn_patch_applier.dart';
 import '../../domain/services/learn_validator.dart';
 import '../../shared/course_icons/course_icon_picker.dart';
 import '../../shared/course_icons/course_icon_selector.dart';
@@ -125,7 +123,6 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
   bool _suppressChromeReaction = false;
   int _anchorScrollRequestId = 0;
   static const _learnCodec = LearnCodec();
-  static const _patchApplier = LearnPatchApplier();
   bool _showKaiweAiSidebar = false;
   static const courseEditorScrollSafePadding = 44.0;
 

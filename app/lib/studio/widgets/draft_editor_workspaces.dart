@@ -383,22 +383,6 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
     await widget.onLessonPlanChanged(reviewedPlan);
   }
 
-  Future<LessonDraft> _applyLessonPlanPatch(
-    LearnPatch patch,
-    LessonDraft currentLesson,
-  ) async {
-    final temporaryPackage = widget.package.copyWith(
-      course: widget.package.course.copyWith(lessons: [currentLesson]),
-    );
-    final patchedPackage = _DraftEditorScreenState._patchApplier.apply(
-      temporaryPackage,
-      patch,
-    );
-    final nextLesson = patchedPackage.course.lessons.first;
-    await _saveLessonPlanDocument(nextLesson);
-    return nextLesson;
-  }
-
   Future<KaiweAiEditResponse> _editLessonPlanWithKaiweAi(
     KaiweAiEditTarget target,
     String instruction,
@@ -598,7 +582,6 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
                 lessonPlanDocument: _lessonPlanDocument,
                 onNext: _handleReviewNext,
                 onLessonPlanSaved: _saveLessonPlanDocument,
-                onLessonPlanPatch: _applyLessonPlanPatch,
                 onEditWithKaiweAi: _editLessonPlanWithKaiweAi,
               ),
             ),
@@ -1556,7 +1539,6 @@ class _ReviewNotesCard extends StatelessWidget {
     required this.lessonPlanDocument,
     required this.onNext,
     required this.onLessonPlanSaved,
-    required this.onLessonPlanPatch,
     required this.onEditWithKaiweAi,
   });
 
@@ -1570,11 +1552,6 @@ class _ReviewNotesCard extends StatelessWidget {
   final LessonDraft? lessonPlanDocument;
   final VoidCallback onNext;
   final Future<void> Function(LessonDraft lesson) onLessonPlanSaved;
-  final Future<LessonDraft> Function(
-    LearnPatch patch,
-    LessonDraft currentLesson,
-  )
-  onLessonPlanPatch;
   final Future<KaiweAiEditResponse> Function(
     KaiweAiEditTarget target,
     String instruction,
@@ -1648,7 +1625,6 @@ class _ReviewNotesCard extends StatelessWidget {
                 lesson: lessonPlanDocument!,
                 label: 'Lesson Plan',
                 onSaved: onLessonPlanSaved,
-                onPatch: onLessonPlanPatch,
                 onEditWithKaiweAi: onEditWithKaiweAi,
               ),
             ],

@@ -45,7 +45,7 @@ void main() {
     );
     await _pumpAsyncFrames(tester, 8);
 
-    expect(find.byKey(const ValueKey('native-editor-page')), findsOneWidget);
+    expect(find.byKey(const ValueKey('lesson-document')), findsOneWidget);
     expect(find.text('Generate Lesson Plan'), findsNothing);
     expect(find.text('Proceed'), findsOneWidget);
   });
@@ -194,18 +194,7 @@ void main() {
     }
 
     await pumpEditor();
-    expect(find.byKey(const ValueKey('clean-markdown-editor')), findsNothing);
-    expect(find.byKey(const ValueKey('native-editor-page')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('native-editor-block-card')),
-      findsNothing,
-    );
-    await tester.tap(find.byKey(const ValueKey('native-editor-blocks')));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('native-editor-block-card')),
-      findsWidgets,
-    );
+    expect(find.byKey(const ValueKey('lesson-document')), findsOneWidget);
 
     final paragraph = find.text('Fractions describe equal parts of a whole.');
     await tester.ensureVisible(paragraph);

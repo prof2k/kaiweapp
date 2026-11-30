@@ -430,8 +430,6 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
             lesson: lesson,
             label: 'Lesson ${index + 1}',
             onSaved: (nextLesson) => _saveLesson(index, nextLesson),
-            onPatch: (patch, currentLesson) =>
-                _applyLessonPatch(index, patch, currentLesson),
             onEditWithKaiweAi: widget.onContextualKaiweAi,
           ),
           const SizedBox(height: 24),
@@ -722,32 +720,6 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
     generated[index] = lesson;
     setState(() => _generatedLessons = generated);
     await _persistGeneratedLessons(generated);
-  }
-
-  Future<LessonDraft> _applyLessonPatch(
-    int index,
-    LearnPatch patch,
-    LessonDraft currentLesson,
-  ) async {
-    final generated = _currentGeneratedLessons(_currentSubmodules.length);
-    if (index >= generated.length) return currentLesson;
-    generated[index] = currentLesson;
-    final baseLessons = _successfulGeneratedLessons(generated);
-    final basePackage = widget.package.copyWith(
-      course: widget.package.course.copyWith(lessons: baseLessons),
-    );
-    final nextPackage = _DraftEditorScreenState._patchApplier.apply(
-      basePackage,
-      patch,
-    );
-    await widget.onPackageChanged(nextPackage);
-    final patched = nextPackage.course.lessons.firstWhere(
-      (lesson) => lesson.id == currentLesson.id,
-      orElse: () => currentLesson,
-    );
-    generated[index] = patched;
-    if (mounted) setState(() => _generatedLessons = generated);
-    return patched;
   }
 
   List<Map<String, dynamic>> get _currentSubmodules {

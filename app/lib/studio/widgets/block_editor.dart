@@ -9,7 +9,6 @@ class _BlockEditor extends StatefulWidget {
     required this.lesson,
     required this.label,
     required this.onSaved,
-    required this.onPatch,
     this.onEditWithKaiweAi,
     super.key,
   });
@@ -17,11 +16,6 @@ class _BlockEditor extends StatefulWidget {
   final LessonDraft lesson;
   final String label;
   final Future<void> Function(LessonDraft lesson) onSaved;
-  final Future<LessonDraft> Function(
-    LearnPatch patch,
-    LessonDraft currentLesson,
-  )
-  onPatch;
   final Future<KaiweAiEditResponse> Function(
     KaiweAiEditTarget target,
     String instruction,
@@ -104,9 +98,7 @@ class _BlockEditorState extends State<_BlockEditor> {
     return _LegacyBlockEditor(
       key: _nativeEditorKey,
       lesson: widget.lesson,
-      label: widget.label,
       onSaved: widget.onSaved,
-      onPatch: widget.onPatch,
       onEditWithKaiweAi: widget.onEditWithKaiweAi == null
           ? null
           : _openNativeLessonKaiweAi,
