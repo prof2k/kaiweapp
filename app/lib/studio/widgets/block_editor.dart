@@ -871,11 +871,7 @@ class _MarkdownContent extends StatelessWidget {
       ),
       child: DefaultTextStyle.merge(
         style: bodyStyle,
-        child: GptMarkdown(
-          markdown,
-          style: bodyStyle,
-          useDollarSignsForLatex: true,
-        ),
+        child: KaiweCourseText(markdown, style: bodyStyle),
       ),
     );
   }
@@ -1057,7 +1053,7 @@ class _CleanQuizBlock extends StatelessWidget {
               ),
               const SizedBox(width: 72),
               Expanded(
-                child: Text(
+                child: KaiweCourseText(
                   question,
                   style: const TextStyle(
                     fontSize: 21,
@@ -1112,7 +1108,7 @@ class _CleanQuizBlock extends StatelessWidget {
                   const SizedBox(height: 12),
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: Text(
+                    child: KaiweCourseText(
                       hint,
                       style: const TextStyle(
                         fontSize: 14,
@@ -1201,7 +1197,7 @@ class _QuizOptionRow extends StatelessWidget {
           ),
           const SizedBox(width: 18),
           Expanded(
-            child: Text(
+            child: KaiweCourseText(
               text,
               style: TextStyle(
                 color: selected ? KaiweColors.green : KaiweColors.ink,

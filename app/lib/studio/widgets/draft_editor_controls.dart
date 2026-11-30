@@ -106,7 +106,7 @@ class _KeyDefinitionsSection extends StatelessWidget {
           children: [
             const Icon(Icons.auto_awesome, size: 18, color: KaiweColors.green),
             const SizedBox(width: 10),
-            Text(
+            KaiweCourseText(
               title,
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
             ),
@@ -122,16 +122,8 @@ class _KeyDefinitionsSection extends StatelessWidget {
   }
 
   static Widget _definitionRow(String term, String definition) {
-    return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(
-            text: term,
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-          TextSpan(text: ': $definition'),
-        ],
-      ),
+    return KaiweCourseText(
+      '**$term**: $definition',
       style: const TextStyle(fontSize: 15, height: 1.6),
     );
   }
@@ -155,7 +147,7 @@ class _HintSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
-        Text(
+        KaiweCourseText(
           text,
           style: const TextStyle(
             fontSize: 13,

@@ -51,7 +51,7 @@ class _LessonSummaryCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 18),
-                Text(
+                KaiweCourseText(
                   title,
                   style: const TextStyle(
                     fontFamily: 'Slippery Trial',
@@ -531,7 +531,7 @@ class _QuestionBlock extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
+                      child: KaiweCourseText(
                         question.question,
                         style: const TextStyle(fontSize: 18),
                       ),
@@ -553,7 +553,10 @@ class _QuestionBlock extends StatelessWidget {
                   ],
                 )
               else
-                Text(question.question, style: const TextStyle(fontSize: 18)),
+                KaiweCourseText(
+                  question.question,
+                  style: const TextStyle(fontSize: 18),
+                ),
               const SizedBox(height: 18),
               for (var index = 0; index < question.options.length; index++)
                 _AnswerOption(
@@ -585,7 +588,7 @@ class _LessonBlockView extends StatelessWidget {
     return switch (block.type) {
       LessonBlockType.heading => Padding(
         padding: const EdgeInsets.only(top: 24),
-        child: Text(
+        child: KaiweCourseText(
           block.title ?? block.text ?? '',
           style: const TextStyle(
             fontFamily: 'Slippery Trial',
@@ -596,7 +599,7 @@ class _LessonBlockView extends StatelessWidget {
       ),
       LessonBlockType.heading2 => Padding(
         padding: const EdgeInsets.only(top: 24),
-        child: Text(
+        child: KaiweCourseText(
           block.title ?? block.text ?? '',
           style: const TextStyle(
             fontFamily: 'Slippery Trial',
@@ -607,7 +610,7 @@ class _LessonBlockView extends StatelessWidget {
       ),
       LessonBlockType.heading3 => Padding(
         padding: const EdgeInsets.only(top: 20),
-        child: Text(
+        child: KaiweCourseText(
           block.title ?? block.text ?? '',
           style: const TextStyle(
             fontFamily: 'Slippery Trial',
@@ -622,7 +625,7 @@ class _LessonBlockView extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (block.title != null) ...[
-              Text(
+              KaiweCourseText(
                 block.title!,
                 style: const TextStyle(
                   fontFamily: 'Slippery Trial',
@@ -632,7 +635,7 @@ class _LessonBlockView extends StatelessWidget {
               ),
               const SizedBox(height: 18),
             ],
-            Text(
+            KaiweCourseText(
               block.text ?? '',
               style: const TextStyle(fontSize: 17, height: 1.8),
             ),
@@ -661,7 +664,7 @@ class _LessonBlockView extends StatelessWidget {
                       ),
                     ),
                     Expanded(
-                      child: Text(
+                      child: KaiweCourseText(
                         item.trim(),
                         style: const TextStyle(height: 1.8),
                       ),
@@ -701,7 +704,7 @@ class _LessonBlockView extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: Text(
+                          child: KaiweCourseText(
                             items[i].trim(),
                             style: const TextStyle(height: 1.8),
                           ),
@@ -728,20 +731,22 @@ class _LessonBlockView extends StatelessWidget {
               SvgPicture.asset(KaiweAssets.highlight, width: 30),
               const SizedBox(width: 22),
               Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    text: '${(block.title ?? 'Highlight').toUpperCase()}\n\n',
-                    children: [
-                      TextSpan(
-                        text: block.text ?? '',
-                        style: const TextStyle(letterSpacing: 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    KaiweCourseText(
+                      (block.title ?? 'Highlight').toUpperCase(),
+                      style: const TextStyle(
+                        color: KaiweColors.blue,
+                        letterSpacing: 7,
                       ),
-                    ],
-                  ),
-                  style: const TextStyle(
-                    color: KaiweColors.blue,
-                    letterSpacing: 7,
-                  ),
+                    ),
+                    const SizedBox(height: 16),
+                    KaiweCourseText(
+                      block.text ?? '',
+                      style: const TextStyle(color: KaiweColors.blue),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -788,7 +793,11 @@ class _ResponsePrompt extends StatelessWidget {
         children: [
           Icon(icon, color: KaiweColors.green),
           const SizedBox(width: 16),
-          Expanded(child: Text(block.prompt ?? 'Respond in your own words.')),
+          Expanded(
+            child: KaiweCourseText(
+              block.prompt ?? 'Respond in your own words.',
+            ),
+          ),
         ],
       ),
     );
@@ -838,7 +847,7 @@ class _AnswerOption extends StatelessWidget {
               ),
               const SizedBox(width: 20),
               Expanded(
-                child: Text(
+                child: KaiweCourseText(
                   text,
                   style: TextStyle(
                     color: selected ? KaiweColors.green : KaiweColors.ink,
@@ -851,7 +860,7 @@ class _AnswerOption extends StatelessWidget {
             const SizedBox(height: 8),
             Padding(
               padding: const EdgeInsets.only(left: 50),
-              child: Text(
+              child: KaiweCourseText(
                 description!,
                 style: const TextStyle(
                   fontSize: 13,

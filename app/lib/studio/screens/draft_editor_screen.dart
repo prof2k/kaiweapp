@@ -35,7 +35,7 @@ import '../../shared/widgets/ask_kaiwe_ai.dart';
 import '../../shared/widgets/inference_source_badge.dart';
 import '../../shared/widgets/course_hero_header.dart';
 import '../../shared/widgets/kaiwe_buttons.dart';
-import '../../shared/widgets/kaiwe_math_text.dart';
+import '../../shared/widgets/kaiwe_course_text.dart';
 import '../../studio/models/draft_source_item.dart';
 import '../../studio/models/studio_course.dart';
 

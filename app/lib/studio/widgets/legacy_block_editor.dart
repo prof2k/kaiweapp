@@ -1473,7 +1473,7 @@ class _EditorBlockRow extends StatelessWidget {
                 ),
                 onChanged: (_) => onChanged(),
               )
-            : KaiweMathText(
+            : KaiweCourseText(
                 text,
                 style: TextStyle(
                   fontSize: fontSize,
@@ -1514,7 +1514,7 @@ class _EditorBlockRow extends StatelessWidget {
                   onChanged: (_) => onChanged(),
                 )
               else
-                KaiweMathText(
+                KaiweCourseText(
                   title,
                   style: const TextStyle(fontSize: 27, height: 1.2),
                 ),
@@ -1539,7 +1539,7 @@ class _EditorBlockRow extends StatelessWidget {
                 onChanged: (_) => onChanged(),
               )
             else
-              KaiweMathText(
+              KaiweCourseText(
                 text,
                 style: const TextStyle(fontSize: 15, height: 1.55),
               ),
@@ -1608,7 +1608,7 @@ class _EditorBlockRow extends StatelessWidget {
               children: [
                 _listMarker(isBullet: isBullet, index: i),
                 Expanded(
-                  child: KaiweMathText(
+                  child: KaiweCourseText(
                     items[i].trim(),
                     style: const TextStyle(fontSize: 15, height: 1.55),
                   ),
@@ -1730,7 +1730,7 @@ class _EditorBlockRow extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 12),
-                          KaiweMathText(
+                          KaiweCourseText(
                             text,
                             style: const TextStyle(
                               color: KaiweColors.blue,
@@ -1857,7 +1857,7 @@ class _EditorBlockRow extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        KaiweMathText(
+        KaiweCourseText(
           question.question,
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
@@ -1891,7 +1891,7 @@ class _EditorBlockRow extends StatelessWidget {
                 ),
                 const SizedBox(width: 16),
                 Expanded(
-                  child: KaiweMathText(
+                  child: KaiweCourseText(
                     question.options[i],
                     style: TextStyle(
                       color: i == question.correctIndex
@@ -1914,7 +1914,7 @@ class _EditorBlockRow extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: KaiweMathText(
+                child: KaiweCourseText(
                   question.hint,
                   style: const TextStyle(
                     fontSize: 13,
@@ -1974,7 +1974,7 @@ class _EditorBlockRow extends StatelessWidget {
                         ),
                         onChanged: (_) => onChanged(),
                       )
-                    : KaiweMathText(
+                    : KaiweCourseText(
                         prompt.isEmpty ? 'Respond in your own words.' : prompt,
                         style: const TextStyle(fontSize: 15, height: 1.55),
                       ),

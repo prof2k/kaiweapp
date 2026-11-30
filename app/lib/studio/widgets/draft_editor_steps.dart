@@ -1050,7 +1050,7 @@ class _ModuleGenerationCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    Text(
+                    KaiweCourseText(
                       title,
                       style: const TextStyle(
                         fontFamily: 'Slippery Trial',
@@ -1258,7 +1258,7 @@ class _LiveModuleMarkdown extends StatelessWidget {
       ),
       child: DefaultTextStyle.merge(
         style: bodyStyle,
-        child: GptMarkdown(markdown, style: bodyStyle),
+        child: KaiweCourseText(markdown, style: bodyStyle),
       ),
     );
   }
