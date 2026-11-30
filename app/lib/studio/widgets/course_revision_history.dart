@@ -105,7 +105,7 @@ class _CourseRevisionHistoryDialog extends StatelessWidget {
                           style: TextStyle(
                             color: KaiweColors.ink,
                             fontSize: 22,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w400,
                           ),
                         ),
                         SizedBox(height: 6),
@@ -211,7 +211,7 @@ class _CourseRevisionRow extends StatelessWidget {
                   style: const TextStyle(
                     color: KaiweColors.ink,
                     fontSize: 15,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w400,
                     height: 1.3,
                   ),
                 ),
@@ -235,7 +235,7 @@ class _CourseRevisionRow extends StatelessWidget {
                 style: TextStyle(
                   color: KaiweColors.green,
                   fontSize: 11,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
             )

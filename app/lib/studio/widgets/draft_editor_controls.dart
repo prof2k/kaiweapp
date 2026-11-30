@@ -108,7 +108,7 @@ class _KeyDefinitionsSection extends StatelessWidget {
             const SizedBox(width: 10),
             KaiweCourseText(
               title,
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w400),
             ),
           ],
         ),
@@ -153,9 +153,7 @@ class _HintSection extends StatelessWidget {
               SvgPicture.asset(KaiweAssets.hint, width: 15, height: 15),
               Text(
                 'Hint',
-                style: KaiweLessonTypography.body.copyWith(
-                  height: 1,
-                  fontWeight: FontWeight.w500,
+                style: KaiweLessonTypography.secondary.copyWith(
                   color: KaiweColors.ink,
                 ),
               ),

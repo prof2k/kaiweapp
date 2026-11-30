@@ -336,7 +336,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                       'Get Started',
                                       style: TextStyle(
                                         fontSize: 16,
-                                        fontWeight: FontWeight.w600,
+                                        fontWeight: FontWeight.w400,
                                         height: 1,
                                         color: selectedAvatarAsset != null
                                             ? KaiweColors.ink

@@ -173,7 +173,7 @@ class StudentProgressReportService {
         '- Quizzes correct: ${report.correctQuizzes} of '
         '${report.assessedQuizzes} assessed (${report.totalQuizzes} total)',
       )
-      ..writeln('- Kaiwe AI help interactions: ${report.aiHelpInteractions}');
+      ..writeln('- Fyre help interactions: ${report.aiHelpInteractions}');
 
     for (final lesson in report.lessons) {
       buffer
@@ -194,7 +194,7 @@ class StudentProgressReportService {
           '- Correct practice results: ${lesson.correctPracticeBlocks} of '
           '${lesson.totalPracticeBlocks}',
         )
-        ..writeln('- Kaiwe AI help interactions: ${lesson.aiHelpInteractions}')
+        ..writeln('- Fyre help interactions: ${lesson.aiHelpInteractions}')
         ..writeln(
           '- Last recorded activity: '
           '${_optionalTimestamp(lesson.lastRecordedActivityAt)}',

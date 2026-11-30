@@ -594,7 +594,7 @@ class _SubmodulesStepState extends State<_SubmodulesStep> {
       final generatedLesson = latestUpdate?.lesson;
       if (generatedLesson == null) {
         throw CourseGenerationException(
-          'Kaiwe AI did not finish module ${index + 1}.',
+          'Fyre did not finish module ${index + 1}.',
         );
       }
       final submoduleId = _submoduleId(submodule, index);
@@ -877,7 +877,7 @@ class _ModulesStartingStep extends StatelessWidget {
                       : 'The module plan was not saved with this draft.',
                   style: const TextStyle(
                     fontSize: 20,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w400,
                   ),
                 ),
               ),
@@ -945,7 +945,7 @@ class _ModuleBuildOverview extends StatelessWidget {
                   'Drafting $total modules, up to $concurrencyLimit at a time',
                   style: const TextStyle(
                     fontSize: 15,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w400,
                   ),
                 ),
               ),
@@ -1038,7 +1038,7 @@ class _ModuleGenerationCard extends StatelessWidget {
                       style: const TextStyle(
                         color: KaiweColors.mutedInk,
                         fontSize: 11,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w400,
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -1086,7 +1086,7 @@ class _ModuleGenerationCard extends StatelessWidget {
                       style: TextStyle(
                         color: statusColor,
                         fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w400,
                       ),
                     ),
                   ],
@@ -1232,19 +1232,19 @@ class _LiveModuleMarkdown extends StatelessWidget {
         h1: const TextStyle(
           fontFamily: 'DM Sans',
           fontSize: 19,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w400,
           height: 1.25,
         ),
         h2: const TextStyle(
           fontFamily: 'DM Sans',
           fontSize: 18,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w400,
           height: 1.3,
         ),
         h3: const TextStyle(
           fontFamily: 'DM Sans',
           fontSize: 15,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w400,
           height: 1.35,
         ),
       ),

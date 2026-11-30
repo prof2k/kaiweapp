@@ -8,7 +8,7 @@ Saved courses and answer-key checks work offline.
 
 ## Firebase AI Logic hybrid inference
 
-Kaiwe AI uses Apple Intelligence on macOS and iOS and Firebase AI Logic’s
+Fyre, Kaiwe’s learning assistant, uses Apple Intelligence on macOS and iOS and Firebase AI Logic’s
 on-device Gemini Nano integration in supported desktop Chrome. It uses Gemini
 through Firebase AI Logic whenever a request runs in the cloud.
 
@@ -83,7 +83,7 @@ site key in `KAIWE_FIREBASE_APP_CHECK_SITE_KEY`. Keep local Firebase
 configuration files and debug tokens out of Git.
 
 Follow the [Firebase Chrome setup guide](https://firebase.google.com/docs/ai-logic/hybrid/web/get-started)
-for browser and model prerequisites. Ask Kaiwe AI a short question to start
+for browser and model prerequisites. Ask Fyre a short question to start
 preparing the model if it is downloadable.
 
 ## Development checks

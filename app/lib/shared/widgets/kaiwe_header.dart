@@ -292,7 +292,7 @@ class KaiweUserPill extends StatelessWidget {
                       children: [
                         TextSpan(
                           text: name,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
+                          style: const TextStyle(fontWeight: FontWeight.w400),
                         ),
                       ],
                     ),

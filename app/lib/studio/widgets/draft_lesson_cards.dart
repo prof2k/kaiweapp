@@ -492,32 +492,27 @@ class _QuizPanel extends StatelessWidget {
               ),
             ),
           ),
-          Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 723),
-              child: Column(
-                children: [
-                  for (var index = 0; index < blocks.length; index++)
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        border: index == 0
-                            ? null
-                            : const Border(
-                                top: BorderSide(color: Color(0xFFD4D4D4)),
-                              ),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 50),
-                        child: _QuestionBlock(
-                          number: index + 1,
-                          question: blocks[index].question!,
-                          onEdit: onEdit,
-                        ),
-                      ),
+          Column(
+            children: [
+              for (var index = 0; index < blocks.length; index++)
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: index == 0
+                        ? null
+                        : const Border(
+                            top: BorderSide(color: Color(0xFFD4D4D4)),
+                          ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 50),
+                    child: _QuestionBlock(
+                      number: index + 1,
+                      question: blocks[index].question!,
+                      onEdit: onEdit,
                     ),
-                ],
-              ),
-            ),
+                  ),
+                ),
+            ],
           ),
         ],
       ),
@@ -554,86 +549,82 @@ class _QuestionBlock extends StatelessWidget {
               '$number',
               style: KaiweLessonTypography.body.copyWith(
                 color: Colors.white,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w400,
                 height: 1,
               ),
             ),
           ),
           SizedBox(width: constraints.maxWidth >= 601 ? 96 : 12),
-          Flexible(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 475),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: KaiweLessonTypography.gap,
-                children: [
-                  Row(
-                    spacing: 10,
-                    children: [
-                      Expanded(
-                        child: Row(
-                          spacing: 10,
-                          children: [
-                            Flexible(
-                              child: KaiweCourseText(
-                                question.question,
-                                inlineOnly: true,
-                                style: KaiweLessonTypography.subheading
-                                    .copyWith(
-                                      height: 1,
-                                      color: KaiweColors.ink,
-                                    ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: KaiweLessonTypography.gap,
+              children: [
+                Row(
+                  spacing: 10,
+                  children: [
+                    Expanded(
+                      child: Row(
+                        spacing: 10,
+                        children: [
+                          Flexible(
+                            child: KaiweCourseText(
+                              question.question,
+                              inlineOnly: true,
+                              style: KaiweLessonTypography.subheading.copyWith(
+                                height: 1,
+                                color: KaiweColors.ink,
                               ),
                             ),
-                            if (onEdit != null)
-                              GestureDetector(
-                                onTap: onEdit,
-                                child: Semantics(
-                                  button: true,
-                                  label: 'Edit quiz in lesson',
-                                  child: SvgPicture.asset(
-                                    KaiweAssets.editPen,
-                                    width: 11,
-                                  ),
+                          ),
+                          if (onEdit != null)
+                            GestureDetector(
+                              onTap: onEdit,
+                              child: Semantics(
+                                button: true,
+                                label: 'Edit quiz in lesson',
+                                child: SvgPicture.asset(
+                                  KaiweAssets.editPen,
+                                  width: 11,
                                 ),
                               ),
-                          ],
-                        ),
+                            ),
+                        ],
                       ),
-                      const SizedBox(
-                        width: 13.5,
-                        height: 17,
-                        child: FittedBox(child: Icon(Icons.auto_awesome)),
+                    ),
+                    const SizedBox(
+                      width: 13.5,
+                      height: 17,
+                      child: FittedBox(child: Icon(Icons.auto_awesome)),
+                    ),
+                  ],
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (
+                      var index = 0;
+                      index < question.options.length;
+                      index++
+                    ) ...[
+                      if (index > 0)
+                        const Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: Color(0xFFE1E1E1),
+                        ),
+                      _AnswerOption(
+                        letter: String.fromCharCode(65 + index),
+                        text: question.options[index],
+                        selected: index == question.correctIndex,
+                        description: question.explanations[index],
                       ),
                     ],
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (
-                        var index = 0;
-                        index < question.options.length;
-                        index++
-                      ) ...[
-                        if (index > 0)
-                          const Divider(
-                            height: 1,
-                            thickness: 1,
-                            color: Color(0xFFE1E1E1),
-                          ),
-                        _AnswerOption(
-                          letter: String.fromCharCode(65 + index),
-                          text: question.options[index],
-                          selected: index == question.correctIndex,
-                          description: question.explanations[index],
-                        ),
-                      ],
-                    ],
-                  ),
-                  if (question.hint.trim().isNotEmpty)
-                    _HintSection(text: question.hint),
-                ],
-              ),
+                  ],
+                ),
+                if (question.hint.trim().isNotEmpty)
+                  _HintSection(text: question.hint),
+              ],
             ),
           ),
         ],
@@ -683,6 +674,7 @@ class _ResponsePrompt extends StatelessWidget {
           Expanded(
             child: KaiweCourseText(
               block.prompt ?? 'Respond in your own words.',
+              style: KaiweLessonTypography.body,
             ),
           ),
         ],
@@ -736,8 +728,7 @@ class _AnswerOption extends StatelessWidget {
                 ),
                 child: Text(
                   letter,
-                  style: KaiweLessonTypography.body.copyWith(
-                    height: 1,
+                  style: KaiweLessonTypography.secondary.copyWith(
                     color: selected ? Colors.white : KaiweColors.ink,
                   ),
                 ),
@@ -746,8 +737,6 @@ class _AnswerOption extends StatelessWidget {
                 child: KaiweCourseText(
                   text,
                   style: KaiweLessonTypography.body.copyWith(
-                    height: selected ? 1.2 : 2.1,
-                    fontWeight: FontWeight.w500,
                     color: selected ? const Color(0xFF197836) : KaiweColors.ink,
                   ),
                 ),
@@ -769,10 +758,6 @@ class _AnswerOption extends StatelessWidget {
   }
 }
 
-const _previewExplanationStyle = TextStyle(
-  fontFamily: 'DM Sans',
-  fontSize: 13,
-  letterSpacing: -.26,
-  color: Color(0xFF404040),
-  height: 1.4,
+final _previewExplanationStyle = KaiweLessonTypography.secondary.copyWith(
+  color: const Color(0xFF404040),
 );

@@ -301,7 +301,7 @@ class _NotificationSettings extends StatelessWidget {
             ),
             const Divider(height: 1, color: KaiweColors.line),
             _SettingsSwitch(
-              title: 'Kaiwe AI edits',
+              title: 'Fyre edits',
               body: 'AI edit results and failed generation attempts.',
               value: kaiweAiAlerts,
               onChanged: onKaiweAiAlertsChanged,
@@ -443,7 +443,7 @@ const _notifications = <_NotificationItem>[
   ),
   _NotificationItem(
     id: 'gemma-edit',
-    title: 'Kaiwe AI edit completed',
+    title: 'Fyre edit completed',
     body: 'The editor applied a small course update and kept the source notes.',
     timeLabel: '2 days ago',
     icon: Icons.auto_awesome,

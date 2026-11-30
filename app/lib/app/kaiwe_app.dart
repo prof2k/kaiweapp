@@ -234,7 +234,7 @@ class FileOpenPromptDialog extends StatelessWidget {
                   : 'Switch to Student Mode?',
               style: const TextStyle(
                 fontSize: 24,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w400,
                 color: KaiweColors.ink,
                 height: 1.15,
               ),
@@ -256,7 +256,7 @@ class FileOpenPromptDialog extends StatelessWidget {
                   TextSpan(
                     text: '"$courseTitle"',
                     style: const TextStyle(
-                      fontWeight: FontWeight.bold,
+                      fontWeight: FontWeight.w400,
                       color: KaiweColors.ink,
                     ),
                   ),

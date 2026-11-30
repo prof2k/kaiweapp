@@ -637,6 +637,7 @@ class CourseHeroHeaderDelegate extends SliverPersistentHeaderDelegate {
     this.masteredModules,
     this.studentReportActions,
     this.compactLayout,
+    this.lessonMode = false,
   });
 
   final StudioCourse course;
@@ -660,14 +661,17 @@ class CourseHeroHeaderDelegate extends SliverPersistentHeaderDelegate {
   final Widget? studentReportActions;
   final CompactPlaygroundHeroLayout? compactLayout;
 
+  final bool lessonMode;
+
   @override
-  double get maxExtent =>
-      compactLayout?.expandedHeight ??
-      CourseHeroHeader.expandedHeightFor(
-        course: course,
-        editMode: editMode,
-        headerMode: headerMode,
-      );
+  double get maxExtent => lessonMode
+      ? minExtent
+      : compactLayout?.expandedHeight ??
+            CourseHeroHeader.expandedHeightFor(
+              course: course,
+              editMode: editMode,
+              headerMode: headerMode,
+            );
 
   @override
   double get minExtent =>
@@ -685,7 +689,9 @@ class CourseHeroHeaderDelegate extends SliverPersistentHeaderDelegate {
     double shrinkOffset,
     bool overlapsContent,
   ) {
-    final progress = (shrinkOffset / (maxExtent - minExtent)).clamp(0.0, 1.0);
+    final progress = lessonMode
+        ? 1.0
+        : (shrinkOffset / (maxExtent - minExtent)).clamp(0.0, 1.0);
     final currentExtent = (maxExtent - shrinkOffset).clamp(
       minExtent,
       maxExtent,
@@ -719,7 +725,8 @@ class CourseHeroHeaderDelegate extends SliverPersistentHeaderDelegate {
 
   @override
   bool shouldRebuild(covariant CourseHeroHeaderDelegate oldDelegate) {
-    return compactLayout != oldDelegate.compactLayout ||
+    return lessonMode != oldDelegate.lessonMode ||
+        compactLayout != oldDelegate.compactLayout ||
         course != oldDelegate.course ||
         activeTab != oldDelegate.activeTab ||
         editMode != oldDelegate.editMode ||

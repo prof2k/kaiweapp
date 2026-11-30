@@ -14,6 +14,7 @@ import '../../domain/models/learn_package.dart';
 import '../../domain/models/lesson_block.dart';
 import '../../shared/kaiwe_assets.dart';
 import '../../shared/widgets/ask_kaiwe_ai.dart';
+import '../../shared/widgets/fyre_mark.dart';
 import '../../shared/widgets/inference_source_badge.dart';
 import '../../shared/widgets/course_card.dart';
 import '../../shared/widgets/course_hero_header.dart';
@@ -302,7 +303,7 @@ class _ImportLearnContent extends StatelessWidget {
         const SizedBox(width: 12),
         const Text(
           'Import .learn',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w400),
         ),
       ],
     );
@@ -676,8 +677,8 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
     CourseHeroTabData(id: 'learn', label: 'Lesson', asset: KaiweAssets.modules),
     CourseHeroTabData(
       id: 'support',
-      label: 'Kaiwe AI',
-      icon: Icons.auto_awesome,
+      label: 'Fyre',
+      icon: Icons.local_fire_department_outlined,
     ),
   ];
 
@@ -735,8 +736,8 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                         minimumSize: const Size(0, 44),
                       ),
                       onPressed: _openAiSheet,
-                      icon: const Icon(Icons.auto_awesome),
-                      label: const Text('Ask Kaiwe AI'),
+                      icon: const FyreMark(),
+                      label: const Text('Ask Fyre'),
                     ),
                   ),
                 )
@@ -759,6 +760,7 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                     : _heroTitleStartFor(viewport.maxWidth);
                 final showSideChat = _showAi && !compact;
                 final heroDelegate = CourseHeroHeaderDelegate(
+                  lessonMode: true,
                   course: course,
                   compactLayout: compactLayout,
                   editMode: false,
@@ -845,7 +847,7 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                           child: AskKaiweAiBar.panel(
                             hintText: 'Ask for a hint...',
                             emptyText:
-                                'Stuck or curious? Ask Kaiwe AI for a hint, a simpler explanation, or another example from this lesson.',
+                                'Stuck or curious? Ask Fyre for a hint, a simpler explanation, or another example from this lesson.',
                             onSubmitted: _askKaiweAi,
                             onClose: () => setState(() => _showAi = false),
                           ),
@@ -972,7 +974,7 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
             child: AskKaiweAiBar.panel(
               hintText: 'Ask for a hint...',
               emptyText:
-                  'Stuck or curious? Ask Kaiwe AI for a hint, a simpler explanation, or another example from this lesson.',
+                  'Stuck or curious? Ask Fyre for a hint, a simpler explanation, or another example from this lesson.',
               onSubmitted: _askKaiweAi,
               onClose: () => Navigator.of(sheetContext).pop(),
             ),
@@ -1229,7 +1231,7 @@ class _LessonRunnerSection extends StatelessWidget {
               borderRadius: BorderRadius.circular(phone ? 28 : 40),
             ),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: KaiweLessonTypography.gap,
               children: [
                 KaiweCourseText(
@@ -1377,7 +1379,9 @@ class _LessonMasteryBanner extends StatelessWidget {
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(color: KaiweColors.deepGreen, height: 1.4),
+              style: KaiweLessonTypography.secondary.copyWith(
+                color: KaiweColors.deepGreen,
+              ),
             ),
           ),
         ],
@@ -1404,7 +1408,13 @@ class _LessonRail extends StatelessWidget {
           final lesson = viewModel.package.course.lessons[index];
           final unlocked = viewModel.isLessonUnlocked(index);
           final selected = index == viewModel.selectedLessonIndex;
-          return Material(
+          final mastered = viewModel.isLessonComplete(index);
+          final foreground = selected
+              ? Colors.white
+              : unlocked
+              ? KaiweColors.ink
+              : KaiweColors.mutedInk;
+          final pill = Material(
             color: selected
                 ? KaiweColors.ink
                 : unlocked
@@ -1422,26 +1432,32 @@ class _LessonRail extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      unlocked ? Icons.lock_open : Icons.lock,
-                      size: 17,
-                      color: selected ? Colors.white : KaiweColors.ink,
-                    ),
-                    const SizedBox(width: 8),
+                    if (mastered || !unlocked) ...[
+                      Icon(
+                        mastered ? Icons.check : Icons.lock,
+                        size: 17,
+                        color: foreground,
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     KaiweCourseText(
                       '${index + 1}. ${lesson.title}',
                       inlineOnly: true,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: selected ? Colors.white : KaiweColors.ink,
-                      ),
+                      style: TextStyle(color: foreground),
                     ),
                   ],
                 ),
               ),
             ),
           );
+          return unlocked
+              ? pill
+              : Tooltip(
+                  message: 'Master the previous module to unlock',
+                  child: pill,
+                );
         },
       ),
     );
@@ -1493,7 +1509,9 @@ class _LearningChip extends StatelessWidget {
       ),
       child: KaiweCourseText(
         label,
-        style: const TextStyle(color: KaiweColors.deepGreen, fontSize: 13),
+        style: KaiweLessonTypography.secondary.copyWith(
+          color: KaiweColors.deepGreen,
+        ),
       ),
     );
   }
@@ -1662,9 +1680,11 @@ class _MultipleChoiceBlock extends StatelessWidget {
           ),
           if (multiSelect) ...[
             const SizedBox(height: 8),
-            const Text(
+            Text(
               'Select all that apply.',
-              style: TextStyle(color: KaiweColors.mutedInk),
+              style: KaiweLessonTypography.secondary.copyWith(
+                color: KaiweColors.mutedInk,
+              ),
             ),
           ],
           const SizedBox(height: 24),
@@ -1700,8 +1720,7 @@ class _MultipleChoiceBlock extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(15, 14, 15, 0),
               child: KaiweCourseText(
                 feedback!,
-                style: KaiweLessonTypography.body.copyWith(
-                  height: 1.5,
+                style: KaiweLessonTypography.secondary.copyWith(
                   color: correct == true
                       ? const Color(0xFF197836)
                       : const Color(0xFFB3261E),
@@ -1764,14 +1783,12 @@ class _InputBlock extends StatelessWidget {
             minLines: 2,
             maxLines: 4,
             enabled: !complete,
-            style: KaiweLessonTypography.body.copyWith(
-              height: 1.5,
-              color: KaiweColors.ink,
-            ),
+            style: KaiweLessonTypography.body.copyWith(color: KaiweColors.ink),
             decoration: InputDecoration(
               filled: true,
               fillColor: Colors.white,
               hintText: 'Type your answer...',
+              hintStyle: KaiweLessonTypography.secondary,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(18),
                 borderSide: BorderSide.none,
@@ -1933,8 +1950,7 @@ class KaiweAnswerButton extends StatelessWidget {
                 ? const Icon(Icons.close, size: 16, color: Colors.white)
                 : Text(
                     letter,
-                    style: KaiweLessonTypography.body.copyWith(
-                      height: 1,
+                    style: KaiweLessonTypography.secondary.copyWith(
                       color: correct ? Colors.white : KaiweColors.ink,
                     ),
                   ),
@@ -1967,11 +1983,7 @@ class KaiweAnswerButton extends StatelessWidget {
                     Expanded(
                       child: KaiweCourseText(
                         label,
-                        style: KaiweLessonTypography.body.copyWith(
-                          fontWeight: FontWeight.w500,
-                          height: 1.5,
-                          color: ink,
-                        ),
+                        style: KaiweLessonTypography.body.copyWith(color: ink),
                       ),
                     ),
                   ],
@@ -1990,10 +2002,7 @@ class KaiweAnswerButton extends StatelessWidget {
               liveRegion: true,
               child: KaiweCourseText(
                 note,
-                style: KaiweLessonTypography.body.copyWith(
-                  fontSize: 13.5,
-                  height: 1.5,
-                  letterSpacing: -.26,
+                style: KaiweLessonTypography.secondary.copyWith(
                   color: incorrect ? _wrongInk : _rightInk,
                 ),
               ),
@@ -2090,23 +2099,22 @@ class _TutorFeedback extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.auto_awesome, size: 22, color: KaiweColors.ink),
+          FyreMark(working: onStop != null),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (message case final feedback?)
-                  KaiweCourseText(
-                    feedback,
-                    style: const TextStyle(height: 1.55),
-                  ),
+                  KaiweCourseText(feedback, style: KaiweLessonTypography.body),
                 if (onStop != null && (message?.trim().isEmpty ?? true))
                   _CheckingIndicator(label: status ?? 'Checking your answer')
                 else if (status case final detail? when detail.isNotEmpty)
                   Text(
                     detail,
-                    style: const TextStyle(color: KaiweColors.mutedInk),
+                    style: KaiweLessonTypography.secondary.copyWith(
+                      color: KaiweColors.mutedInk,
+                    ),
                   ),
                 if (route case final source?) ...[
                   const SizedBox(height: 6),
@@ -2143,7 +2151,7 @@ class _TutorFeedback extends StatelessWidget {
   }
 }
 
-/// Shown inside a question while Kaiwe AI checks the student's answer.
+/// Shown inside a question while Fyre checks the student's answer.
 class _CheckingIndicator extends StatefulWidget {
   const _CheckingIndicator({required this.label});
 
@@ -2177,10 +2185,7 @@ class _CheckingIndicatorState extends State<_CheckingIndicator>
         children: [
           Row(
             children: [
-              Text(
-                label,
-                style: KaiweLessonTypography.body.copyWith(height: 1.4),
-              ),
+              Text(label, style: KaiweLessonTypography.secondary),
               const SizedBox(width: 6),
               AnimatedBuilder(
                 animation: _controller,
@@ -2227,7 +2232,7 @@ class _CheckingIndicatorState extends State<_CheckingIndicator>
 }
 
 /// Local multiple-choice results explain themselves under the chosen answer;
-/// AI-checked answers keep the Kaiwe AI feedback card.
+/// AI-checked answers keep the Fyre feedback card.
 bool _showsInlineFeedback(PlaygroundViewModel viewModel, LessonBlock block) =>
     block.type == LessonBlockType.multipleChoice &&
     viewModel.feedbackBlockId == block.id &&
@@ -2298,8 +2303,7 @@ class _ContinueCard extends StatelessWidget {
               const SizedBox(height: 14),
               Text(
                 detail,
-                style: KaiweLessonTypography.body.copyWith(
-                  height: 1.4,
+                style: KaiweLessonTypography.secondary.copyWith(
                   color: KaiweColors.mutedInk,
                 ),
               ),

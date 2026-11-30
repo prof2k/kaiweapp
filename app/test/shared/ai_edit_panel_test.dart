@@ -122,7 +122,9 @@ void main() {
         return finish.future;
       }),
     );
-    await _submit(tester, 'Make this clearer.');
+    await tester.enterText(find.byType(TextField), 'Make this clearer.');
+    await tester.tap(find.byTooltip('Send instruction'));
+    await tester.pump();
     expect(find.text('Draft edit'), findsOneWidget);
     expect(find.text('On-device'), findsOneWidget);
     await tester.tap(find.byTooltip('Stop response'));

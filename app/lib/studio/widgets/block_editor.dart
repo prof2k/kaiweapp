@@ -285,7 +285,7 @@ class _BlockEditorState extends State<_BlockEditor> {
                         onPressed: () =>
                             widget.onOpenAi(this, _ai.wholeLessonTarget),
                         icon: const Icon(Icons.auto_awesome, size: 15),
-                        label: const Text('Edit with Kaiwe AI'),
+                        label: const Text('Edit with Fyre'),
                       ),
                       const SizedBox(height: 12),
                       TextField(
@@ -294,7 +294,7 @@ class _BlockEditorState extends State<_BlockEditor> {
                         style: const TextStyle(
                           fontSize: 34,
                           height: 1.15,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w400,
                         ),
                         decoration: const InputDecoration(
                           border: InputBorder.none,
@@ -485,11 +485,11 @@ class _BlockEditorState extends State<_BlockEditor> {
       context: context,
       position: RelativeRect.fromSize(position & Size.zero, overlay.size),
       items: [
-        const PopupMenuItem(value: 'ai', child: Text('Edit with Kaiwe AI')),
+        const PopupMenuItem(value: 'ai', child: Text('Edit with Fyre')),
         if (hasSelection)
           const PopupMenuItem(
             value: 'selection',
-            child: Text('Edit selection with Kaiwe AI'),
+            child: Text('Edit selection with Fyre'),
           ),
         if (_blocks.length > 1)
           const PopupMenuItem(value: 'delete', child: Text('Delete block')),
@@ -1507,7 +1507,7 @@ class _EditorBlockRow extends StatelessWidget {
         ...editable.contextMenuButtonItems,
         if (selection.isValid && !selection.isCollapsed)
           ContextMenuButtonItem(
-            label: 'Edit selection with Kaiwe AI',
+            label: 'Edit selection with Fyre',
             onPressed: () {
               editable.hideToolbar();
               onEditSelection(selection);
@@ -1758,7 +1758,7 @@ class _EditorBlockRow extends StatelessWidget {
               style: const TextStyle(
                 fontSize: 15,
                 height: 1.55,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w400,
               ),
             ),
     );
@@ -1800,7 +1800,7 @@ class _EditorBlockRow extends StatelessWidget {
                         color: KaiweColors.blue,
                         fontSize: 12,
                         letterSpacing: 7,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w400,
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -1854,7 +1854,7 @@ class _EditorBlockRow extends StatelessWidget {
                             controller: secondaryController,
                             style: const TextStyle(
                               fontSize: 16,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: FontWeight.w400,
                             ),
                             decoration: const InputDecoration(
                               border: InputBorder.none,
@@ -1935,7 +1935,7 @@ class _EditorBlockRow extends StatelessWidget {
       children: [
         KaiweCourseText(
           question.question,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w400),
         ),
         const SizedBox(height: 16),
         for (var i = 0; i < question.options.length; i++)
@@ -2223,7 +2223,7 @@ class _SlashMenuOverlay extends StatelessWidget {
                               style: const TextStyle(
                                 color: KaiweColors.mutedInk,
                                 fontSize: 12,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w400,
                               ),
                             ),
                           ),

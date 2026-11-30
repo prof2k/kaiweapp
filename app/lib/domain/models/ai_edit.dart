@@ -187,7 +187,7 @@ class KaiweAiEditAction {
       KaiweAiEditActionType.replyToUser => message,
       KaiweAiEditActionType.askClarifyingQuestion => question,
       KaiweAiEditActionType.proposeEdit =>
-        summary.isNotEmpty ? summary : 'Kaiwe AI proposed an edit.',
+        summary.isNotEmpty ? summary : 'Fyre proposed an edit.',
       KaiweAiEditActionType.applyEdit =>
         summary.isNotEmpty ? summary : 'Applied edit.',
       KaiweAiEditActionType.insertAfter =>
@@ -201,7 +201,7 @@ class KaiweAiEditAction {
       KaiweAiEditActionType.removeBlock => _safeSummary('Removed block.'),
       KaiweAiEditActionType.noAction => message,
     };
-    return value.trim().isEmpty ? 'Kaiwe AI responded.' : value.trim();
+    return value.trim().isEmpty ? 'Fyre responded.' : value.trim();
   }
 
   AiEditAction? toAiEditAction({String? fallbackLessonId}) {

@@ -8,22 +8,27 @@ import '../kaiwe_assets.dart';
 import 'kaiwe_course_text.dart';
 
 class KaiweLessonTypography {
-  static const measure = 629.0;
   static const gap = 30.0;
   static const body = TextStyle(
     fontFamily: 'DM Sans',
-    fontSize: 14,
-    height: 2.1,
-    letterSpacing: -.28,
+    fontSize: 16,
+    height: 1.8,
+    letterSpacing: -.32,
     color: Colors.black,
+    fontWeight: FontWeight.w400,
+  );
+  static const secondary = TextStyle(
+    fontFamily: 'DM Sans',
+    fontSize: 14,
+    height: 1.5,
     fontWeight: FontWeight.w400,
   );
   static const eyebrow = TextStyle(
     fontFamily: 'DM Sans',
-    fontSize: 10,
+    fontSize: 14,
     letterSpacing: 4.3,
     color: Color(0xFF0C0C0C),
-    height: 1,
+    height: 1.5,
   );
   static const title = TextStyle(
     fontFamily: 'Slippery Trial',
@@ -135,17 +140,10 @@ class KaiweLessonMarkdown extends StatelessWidget {
       ),
       child: Column(
         spacing: KaiweLessonTypography.gap,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final block in _blocks())
-            ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: _heading.hasMatch(block)
-                    ? double.infinity
-                    : KaiweLessonTypography.measure,
-              ),
-              child: KaiweCourseText(block, style: KaiweLessonTypography.body),
-            ),
+            KaiweCourseText(block, style: KaiweLessonTypography.body),
         ],
       ),
     );
@@ -206,25 +204,18 @@ class KaiweLessonContent extends StatelessWidget {
               ),
             ],
           ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: KaiweLessonTypography.measure,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final entry in block.items.entries)
-                  KaiweCourseText(
-                    '**${entry.key}** – ${entry.value}',
-                    inlineOnly: true,
-                    style: KaiweLessonTypography.body.copyWith(
-                      fontSize: 16,
-                      letterSpacing: -.32,
-                      color: KaiweColors.ink,
-                    ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final entry in block.items.entries)
+                KaiweCourseText(
+                  '**${entry.key}** – ${entry.value}',
+                  inlineOnly: true,
+                  style: KaiweLessonTypography.body.copyWith(
+                    color: KaiweColors.ink,
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ],
       ),
@@ -241,44 +232,36 @@ class KaiweLessonContent extends StatelessWidget {
         .where((item) => item.trim().isNotEmpty)
         .toList();
     final numbered = block.type == LessonBlockType.numberedList;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(
-        maxWidth: KaiweLessonTypography.measure,
-      ),
-      child: Column(
-        children: [
-          for (var i = 0; i < items.length; i++)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                SizedBox(
-                  width: numbered ? 30 : 21,
-                  child: Text(
-                    numbered ? '${i + 1}.' : '  •',
-                    style: KaiweLessonTypography.body,
-                  ),
+    return Column(
+      children: [
+        for (var i = 0; i < items.length; i++)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              SizedBox(
+                width: numbered ? 30 : 21,
+                child: Text(
+                  numbered ? '${i + 1}.' : '  •',
+                  style: KaiweLessonTypography.body,
                 ),
-                Expanded(
-                  child: KaiweCourseText(
-                    items[i].replaceAll(RegExp(r'\n[ \t]+'), '\n').trim(),
-                    style: KaiweLessonTypography.body,
-                    inlineOnly: true,
-                  ),
+              ),
+              Expanded(
+                child: KaiweCourseText(
+                  items[i].replaceAll(RegExp(r'\n[ \t]+'), '\n').trim(),
+                  style: KaiweLessonTypography.body,
+                  inlineOnly: true,
                 ),
-              ],
-            ),
-        ],
-      ),
+              ),
+            ],
+          ),
+      ],
     );
   }
 
   Widget _highlight() {
     const ink = Color(0xFF0E4D8F);
     return Container(
-      constraints: const BoxConstraints(
-        maxWidth: KaiweLessonTypography.measure,
-      ),
       padding: const EdgeInsets.all(25),
       decoration: BoxDecoration(
         color: const Color(0xFFEDF6FF),
@@ -299,11 +282,7 @@ class KaiweLessonContent extends StatelessWidget {
                 ),
                 KaiweCourseText(
                   _unwrapFullBold(block.text ?? ''),
-                  style: KaiweLessonTypography.body.copyWith(
-                    fontSize: 16,
-                    letterSpacing: -.32,
-                    color: ink,
-                  ),
+                  style: KaiweLessonTypography.body.copyWith(color: ink),
                 ),
               ],
             ),

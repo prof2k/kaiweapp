@@ -221,5 +221,5 @@ Future<T> awaitInference<T>(
 
 String inferenceErrorMessage(
   Object error, {
-  String fallback = 'Kaiwe AI could not finish this request. Try again.',
+  String fallback = 'Fyre could not finish this request. Try again.',
 }) => error is InferenceUnavailableException ? error.message : fallback;

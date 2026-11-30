@@ -119,7 +119,7 @@ class _StudioAiEditing {
     if (edits.isEmpty &&
         response.editActions.any((action) => action.isMutating)) {
       throw StateError(
-        'Kaiwe AI could not apply that edit to the active scope.',
+        'Fyre could not apply that edit to the active scope.',
       );
     }
     final proposal = response.editActions
@@ -135,7 +135,7 @@ class _StudioAiEditing {
       }
       if (!_sameLesson(baseline, editor._lessonFromControllers())) {
         throw StateError(
-          'The lesson changed during this request. Ask Kaiwe AI again.',
+          'The lesson changed during this request. Ask Fyre again.',
         );
       }
       var next = document;
@@ -314,7 +314,7 @@ class _StudioAiEditing {
             }
             if (action.value.trim().contains('\n')) {
               throw StateError(
-                'Kaiwe AI tried to put lesson content in a heading. Ask for an insertion below the heading.',
+                'Fyre tried to put lesson content in a heading. Ask for an insertion below the heading.',
               );
             }
           }
@@ -382,7 +382,7 @@ class _StudioAiEditing {
         break;
     }
     throw StateError(
-      'Kaiwe AI returned a change outside the active editing scope.',
+      'Fyre returned a change outside the active editing scope.',
     );
   }
 
@@ -444,7 +444,7 @@ class _StudioAiEditing {
         .join('\n\n');
     if (text.trim().isEmpty) {
       throw StateError(
-        'Kaiwe AI repeated content already in this section. Try again for different material.',
+        'Fyre repeated content already in this section. Try again for different material.',
       );
     }
     return text;
@@ -462,7 +462,7 @@ class _StudioAiEditing {
       token?.throwIfCancelled();
       if (!editor.mounted) throw StateError('The lesson has been closed.');
       if (!_sameLesson(expected, editor._lessonFromControllers())) {
-        throw StateError('The lesson changed. Ask Kaiwe AI again.');
+        throw StateError('The lesson changed. Ask Fyre again.');
       }
       await editor.widget.onSaved(next);
       if (editor.mounted) editor._installAiLesson(next);

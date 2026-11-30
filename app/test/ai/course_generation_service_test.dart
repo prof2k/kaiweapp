@@ -60,7 +60,7 @@ void main() {
     expect(required, isNot(contains('lessonPlan')));
   });
 
-  test('repairs a single-objective Kaiwe AI lesson plan', () async {
+  test('repairs a single-objective Fyre lesson plan', () async {
     final response = _lessonPlanResponse()
       ..['objectives'] = [
         'Students will be able to name what plants need to grow.',
@@ -116,7 +116,7 @@ void main() {
     expect(client.requests.single.purpose, 'generate_lesson_plan');
   });
 
-  test('accepts a single-submodule Kaiwe AI lesson plan', () async {
+  test('accepts a single-submodule Fyre lesson plan', () async {
     final response = _lessonPlanResponse()
       ..['subModules'] = ['What Plants Need'];
     final client = _FakeInferenceClient([
@@ -199,7 +199,7 @@ void main() {
   );
 
   test(
-    'no-source flow asks Kaiwe AI to create lesson notes from metadata',
+    'no-source flow asks Fyre to create lesson notes from metadata',
     () async {
       final client = _FakeInferenceClient([
         _lessonPlanResponse(),

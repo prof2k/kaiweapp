@@ -802,7 +802,7 @@ class CourseGenerationService {
               'Kaiwe stopped the inference request after ${requestTimeout.inSeconds} seconds.',
             );
             throw TimeoutException(
-              'Kaiwe AI did not finish before Kaiwe\'s generation timeout.',
+              'Fyre did not finish before Kaiwe\'s generation timeout.',
               requestTimeout,
             );
           },
@@ -821,7 +821,7 @@ class CourseGenerationService {
             );
             sink.addError(
               TimeoutException(
-                'Kaiwe AI stopped responding before Kaiwe\'s generation timeout.',
+                'Fyre stopped responding before Kaiwe\'s generation timeout.',
                 requestTimeout,
               ),
             );
@@ -975,7 +975,7 @@ class CourseGenerationService {
           terminalParseFailure = error is CourseGenerationException
               ? error
               : CourseGenerationException(
-                  'Kaiwe AI did not return a usable lesson plan.',
+                  'Fyre did not return a usable lesson plan.',
                 );
         }
       } else {
@@ -1007,7 +1007,7 @@ class CourseGenerationService {
       final initialFailure =
           terminalParseFailure ??
           const CourseGenerationException(
-            'Kaiwe AI did not return a usable lesson plan.',
+            'Fyre did not return a usable lesson plan.',
           );
       validatedFinalPlan = await _repairLessonPlanResponse(
         rawText: latestRawText,
@@ -1154,7 +1154,7 @@ class CourseGenerationService {
 
     if (parsedLesson == null) {
       const initialFailure = CourseGenerationException(
-        'Kaiwe AI did not return a usable module.',
+        'Fyre did not return a usable module.',
       );
       parsedLesson = await _repairSubmoduleResponse(
         candidateText: latestRawText,
@@ -1219,7 +1219,7 @@ class CourseGenerationService {
             packageId: courseId,
             version: '1.0.0',
             entrypoint: 'course.json',
-            createdBy: 'Kaiwe Studio / Kaiwe AI',
+            createdBy: 'Kaiwe Studio / Fyre',
             assets: const [],
           ),
           course: course,
@@ -1448,7 +1448,7 @@ trailing commas. Return JSON only with no markdown fence or explanation.
     final structured = response.structured;
     if (structured.isEmpty) {
       throw CourseGenerationException(
-        'Kaiwe AI did not return valid $label JSON.',
+        'Fyre did not return valid $label JSON.',
       );
     }
     return Map<String, dynamic>.from(structured);
@@ -1798,22 +1798,22 @@ trailing commas. Return JSON only with no markdown fence or explanation.
         plan.curriculum.trim().isEmpty ||
         plan.language.trim().isEmpty) {
       throw const CourseGenerationException(
-        'Kaiwe AI lesson plan is missing course metadata.',
+        'Fyre lesson plan is missing course metadata.',
       );
     }
     if (plan.objectives.length < 2) {
       throw const CourseGenerationException(
-        'Kaiwe AI lesson plan needs at least two objectives.',
+        'Fyre lesson plan needs at least two objectives.',
       );
     }
     if (plan.submodules.isEmpty) {
       throw const CourseGenerationException(
-        'Kaiwe AI lesson plan needs at least one submodule.',
+        'Fyre lesson plan needs at least one submodule.',
       );
     }
     if (plan.goals.isEmpty && plan.tutorGoals.isEmpty) {
       throw const CourseGenerationException(
-        'Kaiwe AI lesson plan needs at least one goal.',
+        'Fyre lesson plan needs at least one goal.',
       );
     }
   }

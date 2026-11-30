@@ -285,7 +285,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Settings'), findsOneWidget);
-    expect(find.text('AI'), findsOneWidget);
+    expect(find.text('Fyre'), findsOneWidget);
     expect(find.text('Allow cloud fallback'), findsOneWidget);
     expect(find.text('On-device model available'), findsOneWidget);
 

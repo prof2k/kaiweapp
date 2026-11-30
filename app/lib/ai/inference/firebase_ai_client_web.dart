@@ -64,7 +64,7 @@ Future<OnDeviceModelStatus> firebaseOnDeviceModelStatus() async {
     ),
     'downloadable' => const OnDeviceModelStatus(
       false,
-      'Chrome can prepare its on-device model when you first ask Kaiwe AI.',
+      'Chrome can prepare its on-device model when you first ask Fyre.',
     ),
     'downloading' => const OnDeviceModelStatus(
       false,
@@ -137,7 +137,7 @@ class _FirebaseAIClient implements InferenceClient {
     if (request.attachments.isEmpty &&
         (request.audioAssetPath != null || request.imageAssetPath != null)) {
       throw const InferenceUnavailableException(
-        'Kaiwe AI did not receive the attachment. Select or record it again.',
+        'Fyre did not receive the attachment. Select or record it again.',
       );
     }
     final id = '${_nextRequest++}'.toJS;

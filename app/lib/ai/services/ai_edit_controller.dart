@@ -209,7 +209,7 @@ class KaiweAiEditController {
   }) {
     if (response.structured.isEmpty) {
       throw const InferenceUnavailableException(
-        'Kaiwe AI did not return a valid edit action. Try again.',
+        'Fyre did not return a valid edit action. Try again.',
       );
     }
     final editActions = _actionsFromStructured(response.structured);
@@ -221,7 +221,7 @@ class KaiweAiEditController {
 
     if (message.trim().isEmpty && normalizedActions.isEmpty) {
       throw const InferenceUnavailableException(
-        'Kaiwe AI did not return a valid edit action.',
+        'Fyre did not return a valid edit action.',
       );
     }
 

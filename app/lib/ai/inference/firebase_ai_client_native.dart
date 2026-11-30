@@ -127,7 +127,7 @@ class _AppleFirebaseAIClient implements InferenceClient {
     if (request.attachments.isEmpty &&
         (request.audioAssetPath != null || request.imageAssetPath != null)) {
       throw const InferenceUnavailableException(
-        'Kaiwe AI did not receive the attachment. Select or record it again.',
+        'Fyre did not receive the attachment. Select or record it again.',
       );
     }
     return [

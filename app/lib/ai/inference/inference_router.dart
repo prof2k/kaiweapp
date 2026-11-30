@@ -67,7 +67,7 @@ class InferenceRouter {
       }
     }
     throw const InferenceUnavailableException(
-      'Kaiwe AI is unavailable on this platform or build.',
+      'Fyre is unavailable on this platform or build.',
     );
   }
 }

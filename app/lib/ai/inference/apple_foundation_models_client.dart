@@ -108,7 +108,7 @@ class AppleFoundationModelsClient implements InferenceClient {
     } on TimeoutException {
       unawaited(_cancel(requestId));
       throw const InferenceUnavailableException(
-        'Kaiwe AI timed out. Try again.',
+        'Fyre timed out. Try again.',
       );
     } on InferenceCancelledException {
       unawaited(_cancel(requestId));

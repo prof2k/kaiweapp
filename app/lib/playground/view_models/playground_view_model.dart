@@ -594,7 +594,7 @@ class PlaygroundViewModel extends ChangeNotifier {
       _feedbackBlockId = null;
       _feedback = status.masteryReached
           ? 'Mark that you understand this lesson before moving on.'
-          : 'Review this lesson and try the checks again. Kaiwe AI can help explain the parts that feel unclear.';
+          : 'Review this lesson and try the checks again. Fyre can help explain the parts that feel unclear.';
       notifyListeners();
       return;
     }

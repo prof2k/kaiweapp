@@ -77,6 +77,8 @@ void main() {
       await tester.tap(start);
       await tester.pumpAndSettle();
       expect(find.byType(StudentLessonScreen), findsOneWidget);
+      expect(tester.getSize(hero).height, lessThan(expandedHeroHeight));
+      expect(find.text('Today').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       for (final label in ['I understand', 'Next module']) {
@@ -126,10 +128,10 @@ void main() {
       expect(check.hitTestable(), findsOneWidget);
       expect(tester.getSize(check).height, greaterThanOrEqualTo(44));
 
-      await tester.tap(find.text('Ask Kaiwe AI'));
+      await tester.tap(find.text('Ask Fyre'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.byTooltip('Close Kaiwe AI'), findsOneWidget);
+      expect(find.byTooltip('Close Fyre'), findsOneWidget);
       final composer = find.byWidgetPredicate(
         (widget) =>
             widget is TextField &&
@@ -146,10 +148,10 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       keyboard.value = 0;
-      await tester.tap(find.byTooltip('Close Kaiwe AI'));
+      await tester.tap(find.byTooltip('Close Fyre'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.byTooltip('Close Kaiwe AI'), findsNothing);
+      expect(find.byTooltip('Close Fyre'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }

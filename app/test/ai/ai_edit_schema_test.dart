@@ -43,7 +43,7 @@ void main() {
     );
   });
 
-  test('normalizes structured JSON into Kaiwe AI edit actions', () {
+  test('normalizes structured JSON into Fyre edit actions', () {
     const registry = AiEditSchema();
 
     final action = registry.actionFromJson(const {

@@ -503,7 +503,7 @@ class _ModelSettingsPanelState extends State<_ModelSettingsPanel> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Could not save your AI settings. Try again.'),
+          content: Text('Could not save your Fyre settings. Try again.'),
         ),
       );
     } finally {
@@ -520,7 +520,7 @@ class _ModelSettingsPanelState extends State<_ModelSettingsPanel> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('AI', style: Theme.of(context).textTheme.titleLarge),
+            Text('Fyre', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 12),
             const Text(
               'Short text requests prefer the on-device model. Course generation, media, and longer requests require Firebase cloud inference.',

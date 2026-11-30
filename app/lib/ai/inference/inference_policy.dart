@@ -68,5 +68,5 @@ void validateStructuredResponse(
 
 class InvalidInferenceResponseException extends InferenceUnavailableException {
   const InvalidInferenceResponseException()
-    : super('Kaiwe AI could not return a usable result. Try again.');
+    : super('Fyre could not return a usable result. Try again.');
 }

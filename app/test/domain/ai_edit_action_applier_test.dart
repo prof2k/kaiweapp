@@ -85,7 +85,7 @@ void main() {
   });
 
   test(
-    'Kaiwe AI quiz update replaces answers and survives .learn round trip',
+    'Fyre quiz update replaces answers and survives .learn round trip',
     () {
       const applier = AiEditActionApplier();
       const bundleCodec = LearnBundleCodec();
@@ -279,7 +279,7 @@ void main() {
     expect(updated.course.toJson(), package.course.toJson());
   });
 
-  test('Kaiwe AI apply edit action maps into scoped block replacement', () {
+  test('Fyre apply edit action maps into scoped block replacement', () {
     const applier = AiEditActionApplier();
     final package = buildSampleFractionsPackage();
     final action = const KaiweAiEditAction(
@@ -300,7 +300,7 @@ void main() {
     );
   });
 
-  test('Kaiwe AI inserts new Markdown after the requested block', () {
+  test('Fyre inserts new Markdown after the requested block', () {
     const applier = AiEditActionApplier();
     final package = LearnDocument.fromPackage(
       buildSampleFractionsPackage(),
@@ -324,7 +324,7 @@ void main() {
     );
   });
 
-  test('Kaiwe AI create quiz action maps into section insert', () {
+  test('Fyre create quiz action maps into section insert', () {
     const applier = AiEditActionApplier();
     final package = buildSampleFractionsPackage();
     final action = const KaiweAiEditAction(

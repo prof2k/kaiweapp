@@ -269,7 +269,7 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
       final readyPlan = lessonPlan;
       if (readyPlan == null) {
         throw const CourseGenerationException(
-          'Kaiwe AI did not return valid lesson plan JSON.',
+          'Fyre did not return valid lesson plan JSON.',
         );
       }
       if (!mounted) return;
@@ -323,7 +323,7 @@ class _EditWorkspaceState extends State<_EditWorkspace> {
           inferenceErrorMessage(
             error,
             fallback:
-                'Kaiwe could not finish the lesson plan. Try again from Review Notes.',
+                'Fyre could not finish the lesson plan. Try again from Review Notes.',
           ),
         ),
         actions: [
@@ -884,7 +884,7 @@ class _ReviewMetricWrap extends StatelessWidget {
                         metric.value,
                         style: const TextStyle(
                           fontSize: 20,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w400,
                         ),
                       ),
                       const SizedBox(height: 3),
@@ -1163,7 +1163,7 @@ class _EmptyPreviewModules extends StatelessWidget {
         children: [
           Text(
             'No modules yet',
-            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
+            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w400),
           ),
           SizedBox(height: 12),
           Text(
@@ -1568,7 +1568,7 @@ class _ReviewNotesCard extends StatelessWidget {
                   ? const _PreparingLessonPlanCard()
                   : sources.isEmpty
                   ? const Text(
-                      'No source content has been added. Kaiwe AI will create a lesson plan from the course title, subject, grade, and curriculum.',
+                      'No source content has been added. Fyre will create a lesson plan from the course title, subject, grade, and curriculum.',
                       style: TextStyle(fontSize: 14, height: 1.8),
                     )
                   : Column(
@@ -1652,7 +1652,7 @@ class _PreparingLessonPlanCard extends StatelessWidget {
         SizedBox(width: 14),
         Text(
           'Preparing lesson plan...',
-          style: TextStyle(fontWeight: FontWeight.w700),
+          style: TextStyle(fontWeight: FontWeight.w400),
         ),
       ],
     );
@@ -1980,7 +1980,7 @@ class _ReviewSourceBlock extends StatelessWidget {
               Expanded(
                 child: Text(
                   source.name,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+                  style: const TextStyle(fontWeight: FontWeight.w400),
                 ),
               ),
             ],

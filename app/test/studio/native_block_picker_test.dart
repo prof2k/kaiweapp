@@ -133,7 +133,7 @@ void main() {
       packageStore: store,
       client: _ListEditClient(),
     );
-    await _bringIntoView(tester, find.text('Edit with Kaiwe AI'));
+    await _bringIntoView(tester, find.text('Edit with Fyre'));
     await _focusBlock(tester, _originalParagraph.text!);
     await tester.enterText(
       _fieldWithText(_originalParagraph.text!),
@@ -141,10 +141,10 @@ void main() {
     );
     await tester.pump();
 
-    await tester.tap(find.text('Edit with Kaiwe AI'));
+    await tester.tap(find.text('Edit with Fyre'));
     await tester.pump();
     await tester.enterText(
-      find.widgetWithText(TextField, 'Ask Kaiwe AI…'),
+      find.widgetWithText(TextField, 'Ask Fyre…'),
       'Rewrite the second block.',
     );
     await tester.tap(find.byTooltip('Send instruction'));
@@ -517,12 +517,12 @@ void main() {
       await tester.tap(find.byTooltip('Block actions'));
       await tester.pumpAndSettle();
       await tester.tap(
-        find.widgetWithText(PopupMenuItem<String>, 'Edit with Kaiwe AI'),
+        find.widgetWithText(PopupMenuItem<String>, 'Edit with Fyre'),
       );
       await tester.pumpAndSettle();
       expect(find.text('Editing: Examples'), findsOneWidget);
 
-      final composer = find.widgetWithText(TextField, 'Ask Kaiwe AI…');
+      final composer = find.widgetWithText(TextField, 'Ask Fyre…');
       Future<void> submit(String instruction) async {
         await tester.enterText(composer, instruction);
         await tester.tap(find.byTooltip('Send instruction'));
@@ -531,7 +531,8 @@ void main() {
 
       await tester.enterText(composer, 'Add one more example to this section.');
       await tester.tap(find.byTooltip('Send instruction'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
       final document = find.byKey(const ValueKey('lesson-document'));
       final newExample = find.descendant(
         of: document,

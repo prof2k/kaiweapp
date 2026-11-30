@@ -12,8 +12,40 @@ import '../../ai/inference/inference_policy.dart';
 import '../../app/theme/kaiwe_colors.dart';
 import '../../domain/models/ai_edit.dart';
 import '../kaiwe_assets.dart';
+import 'fyre_mark.dart';
 import 'inference_source_badge.dart';
 import 'kaiwe_course_text.dart';
+
+KeyEventResult _handleComposerKey(
+  KeyEvent event,
+  TextEditingController controller,
+  VoidCallback send,
+) {
+  if (event is! KeyDownEvent ||
+      (event.logicalKey != LogicalKeyboardKey.enter &&
+          event.logicalKey != LogicalKeyboardKey.numpadEnter)) {
+    return KeyEventResult.ignored;
+  }
+  final value = controller.value;
+  if (_isComposing(value)) {
+    return KeyEventResult.ignored;
+  }
+  if (HardwareKeyboard.instance.isShiftPressed) {
+    final selection = value.selection.isValid
+        ? value.selection
+        : TextSelection.collapsed(offset: value.text.length);
+    controller.value = TextEditingValue(
+      text: value.text.replaceRange(selection.start, selection.end, '\n'),
+      selection: TextSelection.collapsed(offset: selection.start + 1),
+    );
+  } else {
+    send();
+  }
+  return KeyEventResult.handled;
+}
+
+bool _isComposing(TextEditingValue value) =>
+    value.isComposingRangeValid && !value.composing.isCollapsed;
 
 typedef KaiweAiTextSubmit =
     Future<InferenceResponse> Function(
@@ -24,7 +56,7 @@ typedef KaiweAiTextSubmit =
 
 class AskKaiweAiBar extends StatefulWidget {
   const AskKaiweAiBar({
-    this.hintText = 'Ask Kaiwe AI anything about this course...',
+    this.hintText = 'Ask Fyre anything about this course...',
     this.emptyText =
         'Ask for a rewrite, a clearer objective, or a quick check on this draft.',
     this.onSubmitted,
@@ -34,7 +66,7 @@ class AskKaiweAiBar extends StatefulWidget {
   });
 
   const AskKaiweAiBar.panel({
-    this.hintText = 'Ask Kaiwe AI anything about this course...',
+    this.hintText = 'Ask Fyre anything about this course...',
     this.emptyText =
         'Ask for a rewrite, a clearer objective, or a quick check on this draft.',
     this.onSubmitted,
@@ -105,29 +137,30 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
         children: [
           Row(
             children: [
-              Icon(
-                Icons.auto_awesome,
-                size: 21,
-                color: KaiweColors.ink,
-              ),
+              FyreMark(working: working),
               const SizedBox(width: 12),
               Expanded(
-                child: TextField(
-                  controller: _controller,
-                  minLines: 1,
-                  maxLines: 3,
-                  onSubmitted: _submit,
-                  decoration: InputDecoration(
-                    hintText: widget.hintText,
-                    filled: true,
-                    fillColor: const Color(0xFFF5F6F4),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 15,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(28),
-                      borderSide: BorderSide.none,
+                child: Focus(
+                  onKeyEvent: (_, event) =>
+                      _handleComposerKey(event, _controller, _sendText),
+                  child: TextField(
+                    controller: _controller,
+                    minLines: 1,
+                    maxLines: 3,
+                    textInputAction: TextInputAction.send,
+                    onEditingComplete: _sendText,
+                    decoration: InputDecoration(
+                      hintText: widget.hintText,
+                      filled: true,
+                      fillColor: const Color(0xFFF5F6F4),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 15,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(28),
+                        borderSide: BorderSide.none,
+                      ),
                     ),
                   ),
                 ),
@@ -183,20 +216,16 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
         children: [
           Row(
             children: [
-              Icon(
-                Icons.auto_awesome,
-                size: 25,
-                color: KaiweColors.ink,
-              ),
+              FyreMark(working: working),
               const SizedBox(width: 10),
               const Text(
-                'Kaiwe AI',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                'Fyre',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w400),
               ),
               const Spacer(),
               if (widget.onClose != null)
                 IconButton(
-                  tooltip: 'Close Kaiwe AI',
+                  tooltip: 'Close Fyre',
                   onPressed: () {
                     _stop();
                     widget.onClose!();
@@ -260,7 +289,7 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
                             );
                           }
                           return _AskKaiweAiFailureBubble(
-                            message: status ?? 'Kaiwe AI could not finish.',
+                            message: status ?? 'Fyre could not finish.',
                             onRetry: _retryLastInstruction,
                             needsCloud: _needsCloud,
                           );
@@ -279,18 +308,25 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(
-                  child: TextField(
-                    controller: _controller,
-                    minLines: 1,
-                    maxLines: 3,
-                    onSubmitted: _submit,
-                    style: const TextStyle(fontSize: 14, height: 1.35),
-                    decoration: InputDecoration(
-                      hintText: widget.hintText,
-                      hintStyle: const TextStyle(fontSize: 14),
-                      border: InputBorder.none,
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                  child: Focus(
+                    onKeyEvent: (_, event) =>
+                        _handleComposerKey(event, _controller, _sendText),
+                    child: TextField(
+                      controller: _controller,
+                      minLines: 1,
+                      maxLines: 3,
+                      textInputAction: TextInputAction.send,
+                      onEditingComplete: _sendText,
+                      style: const TextStyle(fontSize: 14, height: 1.35),
+                      decoration: InputDecoration(
+                        hintText: widget.hintText,
+                        hintStyle: const TextStyle(fontSize: 14),
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: 11,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -314,7 +350,7 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
       color: KaiweColors.ink,
       shape: const CircleBorder(),
       child: InkWell(
-        onTap: () => _submit(_controller.text),
+        onTap: _sendText,
         customBorder: const CircleBorder(),
         child: SizedBox(
           width: size,
@@ -324,6 +360,12 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
       ),
     ),
   );
+
+  void _sendText() {
+    if (!working && !_isComposing(_controller.value)) {
+      unawaited(_submit(_controller.text));
+    }
+  }
 
   Future<void> _submit(String value, {bool addUserMessage = true}) async {
     final instruction = value.trim();
@@ -337,7 +379,7 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
       _route = null;
       _retryInstruction = instruction;
       _needsCloud = false;
-      status = 'Kaiwe AI is thinking…';
+      status = 'Fyre is thinking…';
       if (addUserMessage) {
         _messages.add(_AskKaiweAiMessage.user(instruction));
         _controller.clear();
@@ -493,7 +535,7 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
     final transcript = recent
         .map(
           (message) =>
-              '${message.role == 'user' ? 'Student' : 'Kaiwe AI'}: ${message.text}',
+              '${message.role == 'user' ? 'Student' : 'Fyre'}: ${message.text}',
         )
         .join('\n\n');
     return 'Continue this tutoring conversation. Use the earlier turns to '
@@ -798,23 +840,19 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
                 padding: const EdgeInsets.fromLTRB(20, 10, 8, 4),
                 child: Row(
                   children: [
-                    const Icon(
-                      Icons.auto_awesome,
-                      size: 17,
-                      color: KaiweColors.ink,
-                    ),
+                    FyreMark(working: _receivingResponse),
                     const SizedBox(width: 8),
                     const Expanded(
                       child: Text(
-                        'Kaiwe AI',
+                        'Fyre',
                         style: TextStyle(
                           fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w400,
                         ),
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Close Kaiwe AI',
+                      tooltip: 'Close Fyre',
                       onPressed: () {
                         _stopResponse();
                         _discardRecording();
@@ -933,21 +971,17 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
                 widget.onDocumentUndo!(keyboard.isShiftPressed);
                 return KeyEventResult.handled;
               }
-              if (event is! KeyDownEvent ||
-                  event.logicalKey != LogicalKeyboardKey.enter ||
-                  HardwareKeyboard.instance.isShiftPressed) {
-                return KeyEventResult.ignored;
-              }
-              if (_input.value.composing.isCollapsed) _submitText();
-              return KeyEventResult.handled;
+              return _handleComposerKey(event, _input, _submitText);
             },
             child: TextField(
               controller: _input,
               focusNode: _focus,
               minLines: 1,
               maxLines: 4,
+              textInputAction: TextInputAction.send,
+              onEditingComplete: _submitText,
               decoration: const InputDecoration(
-                hintText: 'Ask Kaiwe AI…',
+                hintText: 'Ask Fyre…',
                 isDense: true,
                 border: InputBorder.none,
                 contentPadding: EdgeInsets.symmetric(vertical: 12),
@@ -1077,6 +1111,7 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
   }
 
   void _submitText() {
+    if (_isComposing(_input.value)) return;
     final text = _input.text.trim();
     if (text.isEmpty || _working || _recording || _recorderBusy) return;
     _input.clear();
@@ -1440,7 +1475,7 @@ class _KaiweAiChangeCard extends StatelessWidget {
       children: [
         Text(
           change.summary,
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400),
         ),
         const SizedBox(height: 5),
         if (change.before case final before?)
@@ -1488,7 +1523,7 @@ class _SmallActionButton extends StatelessWidget {
             style: TextStyle(
               color: KaiweColors.ink,
               fontSize: 12,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w400,
             ),
           ),
         ),
@@ -1551,9 +1586,7 @@ class _KaiweAiThinkingBubble extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: Text(
-          continuingInCloud
-              ? continuingInCloudMessage
-              : 'Kaiwe AI is thinking…',
+          continuingInCloud ? continuingInCloudMessage : 'Fyre is thinking…',
           style: _streamStatusStyle,
         ),
       ),
