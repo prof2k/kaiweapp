@@ -401,9 +401,6 @@ class _StudentCourseScreenState extends State<StudentCourseScreen>
                               )
                                 viewModel.isLessonComplete(index),
                             ],
-                            studentReportActions: _ProgressReportActions(
-                              viewModel: viewModel,
-                            ),
                           ),
                         ),
                         SliverToBoxAdapter(
@@ -659,9 +656,6 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                   )
                     viewModel.isLessonComplete(index),
                 ],
-                studentReportActions: _ProgressReportActions(
-                  viewModel: viewModel,
-                ),
               );
               // The side chat starts where the hero header ends, so it grows
               // as the header collapses and shrinks as it comes back.
@@ -1037,81 +1031,6 @@ class _OverviewSection extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-class _ProgressReportActions extends StatelessWidget {
-  const _ProgressReportActions({required this.viewModel});
-
-  final PlaygroundViewModel viewModel;
-
-  @override
-  Widget build(BuildContext context) {
-    final status = viewModel.reportStatusMessage;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            IconButton(
-              key: const ValueKey('playground-progress-report-save'),
-              tooltip: 'Download progress report',
-              onPressed: viewModel.reportWorking
-                  ? null
-                  : viewModel.saveProgressReport,
-              icon: const Icon(Icons.download_outlined, size: 18),
-            ),
-            Builder(
-              builder: (shareContext) => IconButton(
-                key: const ValueKey('playground-progress-report-share'),
-                tooltip: 'Share progress report',
-                onPressed: viewModel.reportWorking
-                    ? null
-                    : () => viewModel.shareProgressReport(
-                        sharePositionOrigin: _shareOrigin(shareContext),
-                      ),
-                icon: const Icon(Icons.ios_share_outlined, size: 18),
-              ),
-            ),
-          ],
-        ),
-        if (viewModel.reportWorking) ...[
-          const SizedBox(height: 12),
-          const LinearProgressIndicator(minHeight: 2),
-        ],
-        if (status != null) ...[
-          const SizedBox(height: 12),
-          Semantics(
-            liveRegion: true,
-            child: Row(
-              children: [
-                Icon(
-                  viewModel.reportStatusIsError
-                      ? Icons.error_outline
-                      : Icons.check_circle_outline,
-                  size: 18,
-                  color: Colors.white,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    status,
-                    style: const TextStyle(color: Colors.white, fontSize: 13),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-
-  Rect? _shareOrigin(BuildContext context) {
-    final box = context.findRenderObject();
-    if (box is! RenderBox || !box.hasSize) return null;
-    return box.localToGlobal(Offset.zero) & box.size;
   }
 }
 

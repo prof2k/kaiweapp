@@ -100,7 +100,7 @@ class CourseHeroHeader extends StatelessWidget {
     KaiweMode headerMode = KaiweMode.studio,
   }) {
     final baseHeight = headerMode == KaiweMode.playground
-        ? 515.0
+        ? 470.0
         : editMode
         ? editExpandedHeight
         : previewExpandedHeight;

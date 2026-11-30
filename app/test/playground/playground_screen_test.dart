@@ -6,19 +6,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kaiwe/ai/inference/apple_inference_client.dart';
 import 'package:kaiwe/ai/inference/inference_client.dart';
 import 'package:kaiwe/ai/inference/inference_router.dart';
-import 'package:kaiwe/ai/services/tutor_service.dart';
 import 'package:kaiwe/app/kaiwe_services.dart';
 import 'package:kaiwe/data/services/student_media_capture_service.dart';
-import 'package:kaiwe/data/repositories/playground_progress_store.dart';
-import 'package:kaiwe/data/services/student_progress_report_service.dart';
 import 'package:kaiwe/domain/models/course_draft.dart';
 import 'package:kaiwe/domain/models/learn_package.dart';
 import 'package:kaiwe/domain/models/lesson_block.dart';
-import 'package:kaiwe/domain/models/student_progress_report.dart';
 import 'package:kaiwe/domain/sample/sample_fractions_package.dart';
 import 'package:kaiwe/playground/screens/playground_screen.dart';
 import 'package:kaiwe/playground/view_models/playground_view_model.dart';
-import 'package:kaiwe/shared/widgets/course_hero_header.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -185,65 +180,6 @@ void main() {
     expect(viewModel.isBlockCorrect(block), isTrue);
     expect(viewModel.isBlockComplete(block), isTrue);
     expect(client.requestCount, 0);
-  });
-
-  testWidgets('course progress report action shows an honest cancel state', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(1280, 1000));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final package = _packageWithLessons(const [
-      LessonDraft(id: 'report-lesson', title: 'Report lesson', blocks: []),
-    ]);
-    final gateway = _WidgetReportGateway();
-    final viewModel = PlaygroundViewModel(
-      package: package,
-      tutorService: const TutorService(router: InferenceRouter(clients: [])),
-      progressStore: _WidgetProgressStore(),
-      progressReportGateway: gateway,
-      clock: () => DateTime.utc(2026, 7, 13),
-    );
-    final services = KaiweServices(
-      inferenceRouter: const InferenceRouter(clients: []),
-    );
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: KaiweScope(
-          services: services,
-          child: StudentCourseScreen(package: package, viewModel: viewModel),
-        ),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
-
-    final hero = find.byType(CourseHeroHeader);
-    final metadata = find.byType(CourseMetadataPanel);
-    expect(
-      find.descendant(of: hero, matching: find.text('0%')),
-      findsOneWidget,
-    );
-    expect(find.byKey(const ValueKey('completion-segment:0')), findsOneWidget);
-    expect(find.byKey(const ValueKey('completion-segment:1')), findsNothing);
-    expect(
-      tester.getBottomLeft(metadata).dy,
-      lessThanOrEqualTo(tester.getBottomLeft(hero).dy),
-    );
-    expect(
-      find.byTooltip('Share progress report').hitTestable(),
-      findsOneWidget,
-    );
-
-    final download = find.byKey(
-      const ValueKey('playground-progress-report-save'),
-    );
-    await tester.ensureVisible(download);
-    await tester.tap(download);
-    await tester.pump(const Duration(milliseconds: 100));
-
-    expect(gateway.saveCalls, 1);
-    expect(find.text('Progress report export canceled.'), findsOneWidget);
-    expect(find.textContaining('saved to'), findsNothing);
   });
 
   testWidgets(
@@ -571,42 +507,3 @@ class _WidgetMediaCaptureService implements StudentMediaCaptureService {
   Future<void> dispose() async {}
 }
 
-class _WidgetProgressStore implements PlaygroundProgressStore {
-  PlaygroundProgressSnapshot? saved;
-
-  @override
-  Future<PlaygroundProgressSnapshot?> loadProgress(
-    PlaygroundProgressCourse course,
-  ) async {
-    return saved;
-  }
-
-  @override
-  Future<void> saveProgress(PlaygroundProgressSnapshot progress) async {
-    saved = progress;
-  }
-}
-
-class _WidgetReportGateway implements StudentProgressReportGateway {
-  int saveCalls = 0;
-
-  @override
-  Future<ProgressReportDeliveryResult> save(
-    StudentProgressReportDocument document,
-  ) async {
-    saveCalls++;
-    return const ProgressReportDeliveryResult(
-      ProgressReportDeliveryStatus.cancelled,
-    );
-  }
-
-  @override
-  Future<ProgressReportDeliveryResult> share(
-    StudentProgressReportDocument document, {
-    Rect? sharePositionOrigin,
-  }) async {
-    return const ProgressReportDeliveryResult(
-      ProgressReportDeliveryStatus.shared,
-    );
-  }
-}
