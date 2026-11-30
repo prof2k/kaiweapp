@@ -624,6 +624,25 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
               const sideChatGap = 54.0;
               final contentLeft = _heroTitleStartFor(viewport.maxWidth);
               final showSideChat = _showAi && viewport.maxWidth >= 1100;
+              final heroDelegate = CourseHeroHeaderDelegate(
+                course: _studentCourse(viewModel.package),
+                editMode: false,
+                activeTab: activeTab,
+                tabs: _tabs,
+                showTopChrome: _showTopChrome,
+                topChromeProgress: _topChromeController.value,
+                topChromeLayoutProgress: _topChromeController.value,
+                onBack: () => Navigator.of(context).pop(),
+                onToggleMode: (_) {},
+                onTabSelected: _selectTab,
+                showModeControl: false,
+                headerMode: KaiweMode.playground,
+              );
+              // The side chat starts where the hero header ends, so it grows
+              // as the header collapses and shrinks as it comes back.
+              final heroBottom = (heroDelegate.maxExtent - _scrollOffset)
+                  .clamp(heroDelegate.minExtent, heroDelegate.maxExtent)
+                  .toDouble();
               return Stack(
                 children: [
                   NotificationListener<UserScrollNotification>(
@@ -633,20 +652,7 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                       slivers: [
                         SliverPersistentHeader(
                           pinned: true,
-                          delegate: CourseHeroHeaderDelegate(
-                            course: _studentCourse(viewModel.package),
-                            editMode: false,
-                            activeTab: activeTab,
-                            tabs: _tabs,
-                            showTopChrome: _showTopChrome,
-                            topChromeProgress: _topChromeController.value,
-                            topChromeLayoutProgress: _topChromeController.value,
-                            onBack: () => Navigator.of(context).pop(),
-                            onToggleMode: (_) {},
-                            onTabSelected: _selectTab,
-                            showModeControl: false,
-                            headerMode: KaiweMode.playground,
-                          ),
+                          delegate: heroDelegate,
                         ),
                         SliverToBoxAdapter(
                           child: Padding(
@@ -692,7 +698,7 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                   ),
                   if (showSideChat)
                     Positioned(
-                      top: 116,
+                      top: heroBottom + 20,
                       right: 24,
                       bottom: 22,
                       width: sideChatWidth,
