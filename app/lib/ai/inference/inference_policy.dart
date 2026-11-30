@@ -31,16 +31,24 @@ bool canRunOnDevice(InferenceRequest request) {
     _ => false,
   };
   if (!isShortTextTask) return false;
-  // Leave room for the answer in the system model's context window. Providers
-  // can still report a token limit for text that tokenizes less efficiently.
-  final input = [
-    request.systemPrompt,
-    inferencePrompt(request),
-    if (request.expectsJson) jsonEncode(inferenceSchema(request)),
-  ].join('\n');
-  return utf8.encode(input).length <= 8000 &&
+  return onDeviceInputBytes(request) <= onDeviceInputLimitBytes &&
       (request.maxOutputTokens ?? 750) <= 750;
 }
+
+/// Input budget for the on-device model. It leaves room for the answer in the
+/// system model's context window; providers can still report a token limit for
+/// text that tokenizes less efficiently.
+const onDeviceInputLimitBytes = 8000;
+
+int onDeviceInputBytes(InferenceRequest request) => utf8
+    .encode(
+      [
+        request.systemPrompt,
+        inferencePrompt(request),
+        if (request.expectsJson) jsonEncode(inferenceSchema(request)),
+      ].join('\n'),
+    )
+    .length;
 
 Map<String, Object?> parseInferenceJson(String text) {
   final cleaned = text

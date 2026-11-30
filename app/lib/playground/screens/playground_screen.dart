@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../ai/inference/inference_client.dart';
+import '../../ai/inference/inference_policy.dart';
 import '../../ai/prompts/prompt_templates.dart';
 import '../../app/kaiwe_services.dart';
 import '../../app/theme/kaiwe_colors.dart';
@@ -24,6 +25,7 @@ import '../../shared/widgets/kaiwe_lesson_content.dart';
 import '../../shared/widgets/kaiwe_grid_background.dart';
 import '../../shared/widgets/kaiwe_header.dart';
 import '../../studio/models/studio_course.dart';
+import '../tutor_context.dart';
 import '../view_models/playground_view_model.dart';
 
 const _phoneWidth = 600.0;
@@ -1227,31 +1229,49 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
       );
     }
     final lesson = viewModel.selectedLesson;
-    return services.router.completeWithProgress(
-      InferenceRequest(
-        systemPrompt: PromptTemplates.playgroundTutor,
-        purpose: 'student_tutor',
-        maxOutputTokens: 480,
-        cancellationToken: cancellationToken,
-        prompt:
-            'Help me with this lesson. Keep your answer short and do not give away quiz answers immediately.\n\nMy question:\n$instruction',
-        context: {
-          'lessonJson': lesson.toJson(),
-          'courseTitle': viewModel.package.course.title,
-          'courseOverview': viewModel.package.course.overview,
-          'learningGoals': viewModel.package.course.objectives,
-          'lessonTitles': viewModel.package.course.lessons
-              .map((lesson) => lesson.title)
-              .toList(),
-          'lessonNumber': viewModel.selectedLessonIndex + 1,
-          'currentLessonId': lesson.id,
-          'currentLessonTitle': lesson.title,
-          'unlockedLessonCount': viewModel.unlockedLessonCount,
-          'masteryThreshold': viewModel.masteryThreshold,
-        },
-      ),
-      onProgress,
+    InferenceRequest tutorRequest(
+      Map<String, Object?> context,
+    ) => InferenceRequest(
+      systemPrompt: PromptTemplates.playgroundTutor,
+      purpose: 'student_tutor',
+      maxOutputTokens: 480,
+      cancellationToken: cancellationToken,
+      prompt:
+          'Help me with this lesson. Keep your answer short and do not give away quiz answers immediately.\n\nMy question:\n$instruction',
+      context: context,
     );
+    var request = tutorRequest({
+      'lessonJson': lesson.toJson(),
+      'courseTitle': viewModel.package.course.title,
+      'courseOverview': viewModel.package.course.overview,
+      'learningGoals': viewModel.package.course.objectives,
+      'lessonTitles': viewModel.package.course.lessons
+          .map((lesson) => lesson.title)
+          .toList(),
+      'lessonNumber': viewModel.selectedLessonIndex + 1,
+      'currentLessonId': lesson.id,
+      'currentLessonTitle': lesson.title,
+      'unlockedLessonCount': viewModel.unlockedLessonCount,
+      'masteryThreshold': viewModel.masteryThreshold,
+    });
+    final allowCloud = services
+        .modelRuntimeSettingsRepository
+        .settings
+        .allowFirebaseCloudInference;
+    if (!allowCloud && !canRunOnDevice(request)) {
+      // Full lessons are too large for the on-device model. Without cloud
+      // fallback, send the lesson as plain text trimmed to fit its budget.
+      request = fitTutorRequestOnDevice(
+        lessonText: lessonPlainText(lesson),
+        build: (lessonText) => tutorRequest({
+          'courseTitle': viewModel.package.course.title,
+          'lessonNumber': viewModel.selectedLessonIndex + 1,
+          'currentLessonTitle': lesson.title,
+          'lessonText': lessonText,
+        }),
+      );
+    }
+    return services.router.completeWithProgress(request, onProgress);
   }
 }
 
