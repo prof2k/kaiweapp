@@ -280,7 +280,6 @@ class CourseLessonPlan {
 
     for (final block in document.blocks) {
       final text = _blockText(block).trim();
-      if (text.isEmpty) continue;
       final normalized = text.toLowerCase();
       if (_isSectionHeading(block, normalized, 'objectives')) {
         section = _LessonPlanSection.objectives;
@@ -298,24 +297,41 @@ class CourseLessonPlan {
 
       switch (section) {
         case _LessonPlanSection.lessonPlan:
+          final markdown = _blockAsMarkdown(block);
+          if (markdown.isEmpty) continue;
           if (lessonPlan.isNotEmpty) lessonPlan.writeln();
-          lessonPlan.write(_blockAsMarkdown(block));
+          lessonPlan.write(markdown);
         case _LessonPlanSection.objectives:
-          objectives.add(_stripListMarker(text));
+          objectives.addAll(_planListItems(text));
         case _LessonPlanSection.goals:
-          goals.add(_stripListMarker(text));
+          goals.addAll(_planListItems(text));
         case _LessonPlanSection.submodules:
           final original = originalSubmodulesByBlockId[block.id];
-          final id = original?['id'] as String? ?? block.id;
-          reviewedSubmodules.add({
-            'id': id,
-            'title': _stripListMarker(text),
-            'plan': original?['plan'] as String? ?? '',
-          });
+          final items = _planListItems(text).toList();
+          final originalPlan = original?['plan'] as String?;
+          for (var index = 0; index < items.length; index++) {
+            reviewedSubmodules.add({
+              'id': index == 0
+                  ? (original?['id'] as String? ?? block.id)
+                  : '${block.id}-${index + 1}',
+              'title': items[index],
+              'plan':
+                  index == 0 &&
+                      originalPlan != null &&
+                      originalPlan != original?['title']
+                  ? originalPlan
+                  : items[index],
+            });
+          }
       }
     }
 
     editedJson
+      ..['reviewedDocument'] = {
+        'id': document.id,
+        'title': document.title,
+        'blocks': [for (final block in document.blocks) block.toJson()],
+      }
       ..['lessonPlan'] = lessonPlan.toString().trim()
       ..['overview'] = {
         'type': 'block',
@@ -323,14 +339,18 @@ class CourseLessonPlan {
       }
       ..['objectives'] = objectives
       ..['goals'] = goals
-      ..['subModules'] = [
-        for (final submodule in reviewedSubmodules)
-          submodule['title'] as String? ?? 'Untitled submodule',
-      ];
+      ..['subModules'] = reviewedSubmodules;
     return CourseLessonPlan(json: editedJson);
   }
 
   LessonDraft toEditableDocument() {
+    if (json['reviewedDocument'] case final Map<String, dynamic> saved) {
+      try {
+        return LessonDraft.fromJson(saved);
+      } on TypeError {
+        // Older or incomplete checkpoints can still restore the source plan.
+      }
+    }
     return LessonDraft(
       id: 'lesson-plan-document',
       title: 'Lesson Plan',
@@ -457,15 +477,44 @@ class CourseLessonPlan {
     return text.trim().replaceFirst(RegExp(r'^[-•\d.)\s]+'), '').trim();
   }
 
+  Iterable<String> _planListItems(String text) =>
+      text.split('\n').map(_stripListMarker).where((item) => item.isNotEmpty);
+
   String _blockAsMarkdown(LessonBlock block) {
     final text = _blockText(block).trim();
     return switch (block.type) {
-      LessonBlockType.heading => '# $text',
-      LessonBlockType.heading2 => '## $text',
-      LessonBlockType.heading3 => '### $text',
-      LessonBlockType.bulletList => '- ${_stripListMarker(text)}',
-      LessonBlockType.numberedList => '1. ${_stripListMarker(text)}',
-      _ => text,
+      LessonBlockType.heading => text.isEmpty ? '' : '# $text',
+      LessonBlockType.heading2 => text.isEmpty ? '' : '## $text',
+      LessonBlockType.heading3 => text.isEmpty ? '' : '### $text',
+      LessonBlockType.bulletList => _planListItems(
+        text,
+      ).map((item) => '- $item').join('\n'),
+      LessonBlockType.numberedList => _planListItems(
+        text,
+      ).indexed.map((entry) => '${entry.$1 + 1}. ${entry.$2}').join('\n'),
+      LessonBlockType.paragraph => [
+        if (block.title?.trim().isNotEmpty == true) '## ${block.title!.trim()}',
+        if (block.text?.trim().isNotEmpty == true) block.text!.trim(),
+      ].join('\n\n'),
+      LessonBlockType.highlight =>
+        (block.text ?? '')
+            .trim()
+            .split('\n')
+            .where((line) => line.isNotEmpty)
+            .map((line) => '> $line')
+            .join('\n'),
+      LessonBlockType.definitions => [
+        if (text.isNotEmpty) '### $text',
+        for (final entry in block.items.entries)
+          '- **${entry.key}** — ${entry.value}',
+      ].join('\n'),
+      LessonBlockType.multipleChoice => [
+        if (block.question case final question?) ...[
+          question.question,
+          for (final option in question.options) '- $option',
+        ],
+      ].join('\n'),
+      _ => block.prompt?.trim() ?? '',
     };
   }
 

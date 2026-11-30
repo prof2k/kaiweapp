@@ -180,6 +180,7 @@ class _StudioAiEditing {
       response: response,
       change: edits.isEmpty ? null : await apply(edits, cancellation: token),
       proposalText: proposal?.proposedText,
+      proposalTarget: proposal?.targetId,
       onApply: proposal == null
           ? null
           : () => apply([_proposalAction(proposal, baseline, scopedTarget)]),
@@ -410,7 +411,7 @@ class _StudioAiEditing {
       if (diff.after != null || diff.nextId != nextId) continue;
       yield Container(
         key: _removedKeys.putIfAbsent(entry.key, GlobalKey.new),
-        padding: const EdgeInsets.only(left: 52),
+        padding: const EdgeInsets.only(left: _BlockEditorState.gutterWidth),
         child: _animating
             ? _AiDiffMotion(
                 removed: true,
@@ -436,7 +437,7 @@ List<LessonBlock> _scopedBlocks(LessonDraft lesson, KaiweAiEditTarget target) {
   final start = lesson.blocks.indexWhere((block) => block.id == target.blockId);
   if (start < 0) return const [];
   final first = lesson.blocks[start];
-  final level = _headingLevel(first.type);
+  final level = _sectionLevel(first);
   if (level == null || target.kind == KaiweAiEditTargetKind.selection) {
     return [first];
   }
@@ -444,9 +445,15 @@ List<LessonBlock> _scopedBlocks(LessonDraft lesson, KaiweAiEditTarget target) {
     first,
     ...lesson.blocks
         .skip(start + 1)
-        .takeWhile((block) => (_headingLevel(block.type) ?? 4) > level),
+        .takeWhile((block) => (_sectionLevel(block) ?? 4) > level),
   ];
 }
+
+int? _sectionLevel(LessonBlock block) =>
+    _headingLevel(block.type) ??
+    (block.type == LessonBlockType.paragraph && block.title?.isNotEmpty == true
+        ? 2
+        : null);
 
 int? _headingLevel(LessonBlockType type) => switch (type) {
   LessonBlockType.heading => 1,

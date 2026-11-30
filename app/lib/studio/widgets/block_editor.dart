@@ -142,7 +142,9 @@ class _BlockEditor extends StatefulWidget {
 }
 
 class _BlockEditorState extends State<_BlockEditor> {
+  static const gutterWidth = 76.0;
   late final _ai = _StudioAiEditing(this);
+  final _blockIds = LearnEditIdAllocator();
   late final TextEditingController _titleController;
   late final FocusNode _titleFocusNode;
   late List<LessonBlock> _blocks;
@@ -158,7 +160,8 @@ class _BlockEditorState extends State<_BlockEditor> {
   OverlayEntry? _slashMenuOverlay;
   String _slashFilter = '';
   int _slashMenuSelection = 0;
-  bool _slashMenuActive = false;
+  String? _slashBlockId;
+  bool get _slashMenuActive => _slashBlockId != null;
   Timer? _saveDebounce;
   int _editRevision = 0;
   int _savedRevision = 0;
@@ -235,7 +238,7 @@ class _BlockEditorState extends State<_BlockEditor> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.only(left: 52),
+                  padding: const EdgeInsets.only(left: gutterWidth),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -266,10 +269,53 @@ class _BlockEditorState extends State<_BlockEditor> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                for (var i = 0; i < _blocks.length; i++) ...[
-                  ..._ai.removedBefore(_blocks[i].id),
-                  _buildBlock(i),
-                ],
+                ReorderableListView.builder(
+                  buildDefaultDragHandles: false,
+                  shrinkWrap: true,
+                  primary: false,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: _blocks.length,
+                  onReorderStart: (_) {
+                    _dismissSlashMenu();
+                    _ai.stopAnimation();
+                  },
+                  onReorder: (from, to) {
+                    final index = to > from ? to - 1 : to;
+                    if (index == from) return;
+                    setState(
+                      () => _blocks.insert(index, _blocks.removeAt(from)),
+                    );
+                    _recordEdit();
+                  },
+                  proxyDecorator: (_, index, _) {
+                    final block = _blockFromControllers(_blocks[index]);
+                    return Material(
+                      color: KaiweColors.paper,
+                      borderRadius: BorderRadius.circular(6),
+                      elevation: 2,
+                      child: Padding(
+                        padding: const EdgeInsets.only(
+                          left: gutterWidth,
+                          top: 4,
+                          right: 12,
+                        ),
+                        child: Text(
+                          _plainAiTitle(_aiBlockText(block)),
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 15, height: 1.55),
+                        ),
+                      ),
+                    );
+                  },
+                  itemBuilder: (context, index) => Column(
+                    key: ValueKey(_blocks[index].id),
+                    children: [
+                      ..._ai.removedBefore(_blocks[index].id),
+                      _buildBlock(index),
+                    ],
+                  ),
+                ),
                 ..._ai.removedBefore(null),
               ],
             ),
@@ -284,7 +330,6 @@ class _BlockEditorState extends State<_BlockEditor> {
     final id = block.id;
     final active = _focusedBlockId == id;
     return MouseRegion(
-      key: ValueKey(id),
       onEnter: (_) => setState(() => _hoveredBlockId = id),
       onExit: (_) {
         if (_hoveredBlockId == id) setState(() => _hoveredBlockId = null);
@@ -293,7 +338,7 @@ class _BlockEditorState extends State<_BlockEditor> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 52,
+            width: gutterWidth,
             child: active || _hoveredBlockId == id
                 ? Row(
                     children: [
@@ -312,6 +357,25 @@ class _BlockEditorState extends State<_BlockEditor> {
                           },
                         ),
                       ),
+                      if (_blocks.length > 1)
+                        ReorderableDragStartListener(
+                          index: index,
+                          child: const Tooltip(
+                            message: 'Drag to reorder',
+                            child: MouseRegion(
+                              cursor: SystemMouseCursors.grab,
+                              child: SizedBox(
+                                width: 24,
+                                height: 26,
+                                child: Icon(
+                                  Icons.drag_indicator,
+                                  size: 17,
+                                  color: KaiweColors.mutedInk,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       _RoundEditorIconButton(
                         icon: Icons.more_horiz,
                         tooltip: 'Block actions',
@@ -340,12 +404,25 @@ class _BlockEditorState extends State<_BlockEditor> {
                 onEditSelection: (selection) => _ai.openBlock(block, selection),
                 aiDiff: _ai._diffs[id],
                 animatingAiDiff: _ai._animating,
+                listStart: _numberedListStart(index),
               ),
             ),
           ),
         ],
       ),
     );
+  }
+
+  int _numberedListStart(int index) {
+    if (_blocks[index].type != LessonBlockType.numberedList) return 0;
+    var start = 0;
+    for (var i = index - 1; i >= 0; i--) {
+      final previous = _blocks[i];
+      if (previous.type != LessonBlockType.numberedList) break;
+      final text = _primaryControllers[previous.id]?.text ?? '';
+      start += text.split('\n').where((line) => line.trim().isNotEmpty).length;
+    }
+    return start;
   }
 
   Future<void> _showBlockActions(String id) async {
@@ -621,7 +698,11 @@ class _BlockEditorState extends State<_BlockEditor> {
         !(keyboard.isMetaPressed || keyboard.isControlPressed)) {
       return KeyEventResult.ignored;
     }
-    final redo = keyboard.isShiftPressed;
+    _restoreFromHistory(keyboard.isShiftPressed);
+    return KeyEventResult.handled;
+  }
+
+  void _restoreFromHistory(bool redo) {
     final from = redo ? _redoStack : _undoStack;
     final to = redo ? _undoStack : _redoStack;
     if (from.isNotEmpty) {
@@ -646,7 +727,6 @@ class _BlockEditorState extends State<_BlockEditor> {
         );
       }
     }
-    return KeyEventResult.handled;
   }
 
   // ---------------------------------------------------------------------------
@@ -679,13 +759,21 @@ class _BlockEditorState extends State<_BlockEditor> {
           return;
         }
       }
-      if (_isFlowText(block.type) && RegExp(r'^/[^\n]*$').hasMatch(text)) {
+      final previousText = _historyHead.blocks
+          .where((block) => block.id == blockId)
+          .firstOrNull
+          ?.text;
+      if (block.type == LessonBlockType.paragraph &&
+          (block.title ?? '').isEmpty &&
+          RegExp(r'^/[^\n]*$').hasMatch(text) &&
+          (_slashBlockId == blockId || (previousText ?? '').isEmpty)) {
         _slashFilter = text.substring(1).toLowerCase();
         _slashMenuSelection = 0;
-        _editorDebugLog(
-          'slash filter block=$blockId filter="$_slashFilter" text="$text"',
-        );
-        _showSlashMenu(blockId);
+        if (_slashBlockId == blockId) {
+          _rebuildSlashOverlay();
+        } else {
+          _showSlashMenu(blockId);
+        }
       } else if (_slashMenuActive) {
         _dismissSlashMenu();
       }
@@ -713,7 +801,7 @@ class _BlockEditorState extends State<_BlockEditor> {
     final overlay = Overlay.of(context);
     final offset = renderBox.localToGlobal(Offset.zero);
 
-    _slashMenuActive = true;
+    _slashBlockId = blockId;
     _slashMenuOverlay = OverlayEntry(
       builder: (context) => _SlashMenuOverlay(
         position: Offset(offset.dx, offset.dy + renderBox.size.height + 4),
@@ -749,7 +837,7 @@ class _BlockEditorState extends State<_BlockEditor> {
   void _dismissSlashMenu() {
     _slashMenuOverlay?.remove();
     _slashMenuOverlay = null;
-    _slashMenuActive = false;
+    _slashBlockId = null;
   }
 
   void _moveSlashSelection(int delta) {
@@ -793,58 +881,72 @@ class _BlockEditorState extends State<_BlockEditor> {
   // ---------------------------------------------------------------------------
 
   LessonBlock _createBlock(_EditorCommand command) {
-    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final prefix = switch (command) {
+      _EditorCommand.h1 ||
+      _EditorCommand.h2 ||
+      _EditorCommand.h3 => LearnEditIdAllocator.headingPrefix,
+      _EditorCommand.paragraph => LearnEditIdAllocator.paragraphPrefix,
+      _EditorCommand.bulletList ||
+      _EditorCommand.numberedList => LearnEditIdAllocator.listPrefix,
+      _EditorCommand.highlight => LearnEditIdAllocator.calloutPrefix,
+      _EditorCommand.definitions => LearnEditIdAllocator.definitionPrefix,
+      _EditorCommand.quiz => LearnEditIdAllocator.quizPrefix,
+      _EditorCommand.exercise => LearnEditIdAllocator.textInputPrefix,
+      _EditorCommand.audio => LearnEditIdAllocator.audioInputPrefix,
+      _EditorCommand.image => LearnEditIdAllocator.imageInputPrefix,
+    };
+    final id = _blockIds.next(prefix);
     final block = switch (command) {
       _EditorCommand.h1 => LessonBlock(
-        id: 'heading-$stamp',
+        id: id,
         type: LessonBlockType.heading,
         title: '',
         text: '',
       ),
       _EditorCommand.h2 => LessonBlock(
-        id: 'heading2-$stamp',
+        id: id,
         type: LessonBlockType.heading2,
         title: '',
         text: '',
       ),
       _EditorCommand.h3 => LessonBlock(
-        id: 'heading3-$stamp',
+        id: id,
         type: LessonBlockType.heading3,
         title: '',
         text: '',
       ),
       _EditorCommand.paragraph => LessonBlock(
-        id: 'paragraph-$stamp',
+        id: id,
         type: LessonBlockType.paragraph,
         text: '',
       ),
       _EditorCommand.bulletList => LessonBlock(
-        id: 'bulletlist-$stamp',
+        id: id,
         type: LessonBlockType.bulletList,
         text: '',
       ),
       _EditorCommand.numberedList => LessonBlock(
-        id: 'numberedlist-$stamp',
+        id: id,
         type: LessonBlockType.numberedList,
         text: '',
       ),
       _EditorCommand.highlight => LessonBlock(
-        id: 'highlight-$stamp',
+        id: id,
         type: LessonBlockType.highlight,
         title: 'Highlight',
         text: '',
       ),
       _EditorCommand.definitions => LessonBlock(
-        id: 'definitions-$stamp',
+        id: id,
         type: LessonBlockType.definitions,
         title: 'Key Definitions/Summary',
         items: const {},
       ),
       _EditorCommand.quiz => LessonBlock(
-        id: 'quiz-$stamp',
+        id: id,
         type: LessonBlockType.multipleChoice,
         question: QuestionBlock(
-          id: 'quiz-$stamp-question',
+          id: _blockIds.next(LearnEditIdAllocator.questionPrefix),
           question: 'What should learners understand next?',
           options: const [
             'Correct answer',
@@ -852,9 +954,8 @@ class _BlockEditorState extends State<_BlockEditor> {
             'Distractor',
           ],
           optionIds: [
-            'quiz-$stamp-question-option-1',
-            'quiz-$stamp-question-option-2',
-            'quiz-$stamp-question-option-3',
+            for (var i = 0; i < 3; i++)
+              _blockIds.next(LearnEditIdAllocator.optionPrefix),
           ],
           correctIndex: 0,
           hint: 'Point learners back to the key idea in the lesson.',
@@ -866,17 +967,17 @@ class _BlockEditorState extends State<_BlockEditor> {
         ),
       ),
       _EditorCommand.exercise => LessonBlock(
-        id: 'exercise-$stamp',
+        id: id,
         type: LessonBlockType.textInput,
         prompt: 'Ask learners to explain the idea in their own words.',
       ),
       _EditorCommand.audio => LessonBlock(
-        id: 'audio-$stamp',
+        id: id,
         type: LessonBlockType.audioResponse,
         prompt: 'Ask learners to say their answer aloud.',
       ),
       _EditorCommand.image => LessonBlock(
-        id: 'image-$stamp',
+        id: id,
         type: LessonBlockType.imageResponse,
         prompt: 'Ask learners to share a photo of their work.',
       ),
@@ -890,6 +991,13 @@ class _BlockEditorState extends State<_BlockEditor> {
   // ---------------------------------------------------------------------------
 
   void _ensureBlockState(LessonBlock block) {
+    _blockIds.reserve(block.id);
+    if (block.question case final question?) {
+      _blockIds.reserve(question.id);
+      for (final id in question.optionIds) {
+        _blockIds.reserve(id);
+      }
+    }
     _blockKeys.putIfAbsent(block.id, GlobalKey.new);
     _focusNodes.putIfAbsent(block.id, () {
       final node = FocusNode();
@@ -1263,6 +1371,7 @@ class _EditorBlockRow extends StatelessWidget {
     required this.onEditSelection,
     this.aiDiff,
     this.animatingAiDiff = false,
+    this.listStart = 0,
     this.primaryController,
     this.secondaryController,
     this.promptController,
@@ -1283,6 +1392,7 @@ class _EditorBlockRow extends StatelessWidget {
   final ValueChanged<TextSelection> onEditSelection;
   final _StudioBlockDiff? aiDiff;
   final bool animatingAiDiff;
+  final int listStart;
 
   Widget _selectionMenu(BuildContext context, EditableTextState editable) {
     final selection = editable.textEditingValue.selection;
@@ -1345,7 +1455,7 @@ class _EditorBlockRow extends StatelessWidget {
   // ---------------------------------------------------------------------------
 
   Widget _headingBlock(double fontSize, double topPad) {
-    final text = block.title ?? block.text ?? '';
+    final text = _plainAiTitle(block.title ?? block.text ?? '');
     return _wrapFocus(
       child: Padding(
         padding: EdgeInsets.only(top: topPad),
@@ -1376,6 +1486,7 @@ class _EditorBlockRow extends StatelessWidget {
               )
             : KaiweCourseText(
                 text.isEmpty ? 'Heading' : text,
+                inlineOnly: true,
                 style: TextStyle(
                   color: text.isEmpty ? KaiweColors.mutedInk : null,
                   fontSize: fontSize,
@@ -1432,7 +1543,7 @@ class _EditorBlockRow extends StatelessWidget {
                   border: InputBorder.none,
                   isDense: true,
                   contentPadding: EdgeInsets.zero,
-                  hintText: "Type '/' for commands, or just start writing...",
+                  hintText: 'Type / for blocks',
                   hintStyle: TextStyle(
                     color: KaiweColors.mutedInk.withValues(alpha: .4),
                   ),
@@ -1600,7 +1711,7 @@ class _EditorBlockRow extends StatelessWidget {
               ),
             )
           : Text(
-              '${index + 1}.',
+              '${listStart + index + 1}.',
               style: const TextStyle(
                 fontSize: 15,
                 height: 1.55,
@@ -1969,7 +2080,7 @@ class _EditorBlockRow extends StatelessWidget {
               border: InputBorder.none,
               isDense: true,
               contentPadding: EdgeInsets.zero,
-              hintText: "Type '/' for commands, or just start writing...",
+              hintText: 'Type / for blocks',
               hintStyle: TextStyle(
                 color: KaiweColors.mutedInk.withValues(alpha: .4),
               ),
@@ -1982,7 +2093,7 @@ class _EditorBlockRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Text(
-        "Type '/' for commands, or just start writing...",
+        'Type / for blocks',
         style: TextStyle(
           color: KaiweColors.mutedInk,
           fontSize: 15,

@@ -72,7 +72,15 @@ void main() {
       (widget) => widget is TextField && widget.controller?.text == paragraph,
     );
 
-    await tester.enterText(editor, '/qui');
+    await tester.enterText(editor, '');
+    await tester.pump();
+    final empty = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField &&
+          widget.focusNode == null &&
+          widget.controller?.text.isEmpty == true,
+    );
+    await tester.enterText(empty, '/qui');
     await tester.pump();
 
     expect(
@@ -245,6 +253,63 @@ void main() {
     },
   );
 
+  testWidgets('dragging a gutter handle reorders blocks and autosaves', (
+    tester,
+  ) async {
+    final sample = buildSampleFractionsPackage();
+    final package = sample.copyWith(
+      course: sample.course.copyWith(
+        lessons: [
+          sample.course.lessons.first.copyWith(
+            blocks: const [
+              LessonBlock(
+                id: 'p-First',
+                type: LessonBlockType.paragraph,
+                text: 'First example',
+              ),
+              LessonBlock(
+                id: 'p-Second',
+                type: LessonBlockType.paragraph,
+                text: 'Second example',
+              ),
+              LessonBlock(
+                id: 'p-Third',
+                type: LessonBlockType.paragraph,
+                text: 'Third example',
+              ),
+            ],
+          ),
+          ...sample.course.lessons.skip(1),
+        ],
+      ),
+    );
+    final store = _DelayedLearnPackageStore([package]);
+    await _pumpModuleEditor(tester, package: package, packageStore: store);
+    final first = find.text('First example');
+    final third = find.text('Third example');
+    await _bringIntoView(tester, first);
+    await tester.tap(first);
+    await tester.pumpAndSettle();
+
+    final handle = find.byTooltip('Drag to reorder');
+    final start = tester.getCenter(handle);
+    final end = Offset(start.dx, tester.getBottomLeft(third).dy + 52);
+    final drag = await tester.startGesture(start);
+    await drag.moveBy(const Offset(0, 16));
+    await tester.pump();
+    await drag.moveTo(end);
+    await tester.pump(const Duration(milliseconds: 350));
+    await drag.up();
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(
+      store.packages.single.course.lessons.first.blocks.map(
+        (block) => block.id,
+      ),
+      ['p-Second', 'p-Third', 'p-First'],
+    );
+  });
+
   testWidgets('normal-speed typing coalesces into one autosave', (
     tester,
   ) async {
@@ -390,7 +455,7 @@ Future<void> _bringIntoView(WidgetTester tester, Finder target) async {
     final rect = tester.getRect(target);
     if (rect.top >= 260 && rect.bottom <= 940) return;
     await tester.drag(
-      find.byType(CustomScrollView),
+      find.byType(CustomScrollView).first,
       Offset(0, rect.top > 940 ? -400 : 400),
     );
     await tester.pump(const Duration(milliseconds: 100));

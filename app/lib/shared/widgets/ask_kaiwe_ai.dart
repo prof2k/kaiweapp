@@ -562,12 +562,14 @@ class KaiweAiPanelReply {
     required this.response,
     this.change,
     this.proposalText,
+    this.proposalTarget,
     this.onApply,
   });
 
   final KaiweAiEditResponse response;
   final KaiweAiChange? change;
   final String? proposalText;
+  final String? proposalTarget;
   final Future<KaiweAiChange> Function()? onApply;
 }
 
@@ -596,6 +598,7 @@ class KaiweAiEditPanel extends StatefulWidget {
     required this.onClose,
     this.onWholeLesson,
     this.focusRequest = 0,
+    this.onDocumentUndo,
     super.key,
   });
 
@@ -604,6 +607,7 @@ class KaiweAiEditPanel extends StatefulWidget {
   final VoidCallback onClose;
   final VoidCallback? onWholeLesson;
   final int focusRequest;
+  final ValueChanged<bool>? onDocumentUndo;
 
   @override
   State<KaiweAiEditPanel> createState() => _KaiweAiEditPanelState();
@@ -772,6 +776,16 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
         Expanded(
           child: Focus(
             onKeyEvent: (_, event) {
+              final keyboard = HardwareKeyboard.instance;
+              if (event is KeyDownEvent &&
+                  event.logicalKey == LogicalKeyboardKey.keyZ &&
+                  (keyboard.isMetaPressed || keyboard.isControlPressed) &&
+                  _input.text.isEmpty &&
+                  widget.onDocumentUndo != null &&
+                  !_working) {
+                widget.onDocumentUndo!(keyboard.isShiftPressed);
+                return KeyEventResult.handled;
+              }
               if (event is! KeyDownEvent ||
                   event.logicalKey != LogicalKeyboardKey.enter ||
                   HardwareKeyboard.instance.isShiftPressed) {
@@ -860,7 +874,7 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
               )
             else
               const SizedBox.shrink()
-          else if (reply?.onApply case final apply?)
+          else if (!message.proposalResolved && reply?.onApply != null)
             Container(
               margin: const EdgeInsets.only(top: 8),
               padding: const EdgeInsets.all(10),
@@ -876,7 +890,7 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
                     onPressed: _working
                         ? null
                         : () => _perform(() async {
-                            final change = await apply();
+                            final change = await reply!.onApply!();
                             if (mounted) {
                               setState(() => message.change = change);
                             }
@@ -917,32 +931,60 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
   Future<void> _submit(String text, String? audioPath) async {
     final target = widget.target;
     final scope = (target.blockId, target.selectedText);
+    final scopedMessages = _messages.where((message) => message.scope == scope);
+    final previous = scopedMessages
+        .where((message) => !message.user)
+        .lastOrNull;
+    final confirmed =
+        audioPath == null &&
+        RegExp(
+          r'^(yes|yes go ahead|go ahead|please go ahead|yes please|apply it|do it)$',
+        ).hasMatch(
+          text.toLowerCase().replaceAll(RegExp(r'[^a-z ]'), '').trim(),
+        ) &&
+        previous?.proposalResolved == false &&
+        previous?.change == null &&
+        previous?.reply?.onApply != null;
     final history = [
-      for (final message in _messages)
-        if (message.scope == scope)
-          KaiweAiEditTurn(
-            message.user ? 'user' : 'assistant',
-            message.reply?.proposalText != null && message.change == null
-                ? '${message.text}\nPending proposal content: ${message.reply!.proposalText}'
-                : message.text,
-          ),
+      for (final message in scopedMessages)
+        KaiweAiEditTurn(
+          message.user ? 'user' : 'assistant',
+          message.reply?.proposalText != null &&
+                  message.change == null &&
+                  !message.proposalResolved
+              ? '${message.text}\nPending proposal content: ${message.reply!.proposalText}'
+                    '\nProposal target: ${message.reply!.proposalTarget ?? ''}'
+              : message.text,
+        ),
     ];
     setState(() => _messages.add(_EditPanelMessage(text, scope: scope)));
     final submit = widget.onSubmitted;
     Future<void> attempt() async {
       final token = _token = InferenceCancellationToken();
       try {
-        final reply = await submit(text, audioPath, token, history);
+        var reply = await submit(text, audioPath, token, history);
         if (!mounted) return;
-        setState(
-          () => _messages.add(
+        if (confirmed && reply.change == null) {
+          final change = await previous!.reply!.onApply!();
+          reply = KaiweAiPanelReply(
+            response: KaiweAiEditResponse(
+              message: 'I applied the proposed edit.',
+              route: reply.response.route,
+            ),
+            change: change,
+          );
+        }
+        if (!mounted) return;
+        setState(() {
+          if (confirmed) previous!.proposalResolved = true;
+          _messages.add(
             _EditPanelMessage(
               reply.response.message,
               scope: scope,
               reply: reply,
             ),
-          ),
-        );
+          );
+        });
       } finally {
         _token = null;
       }
@@ -1038,6 +1080,7 @@ class _EditPanelMessage {
   final KaiweAiPanelReply? reply;
   KaiweAiChange? change;
   bool dismissed = false;
+  bool proposalResolved = false;
 
   bool get user => reply == null;
 }

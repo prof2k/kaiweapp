@@ -25,6 +25,7 @@ import '../../domain/models/lesson_block.dart';
 import '../../domain/models/tutor_goal.dart';
 import '../../domain/services/learn_codec.dart';
 import '../../domain/services/learn_document.dart';
+import '../../domain/services/learn_id_normalizer.dart';
 import '../../domain/services/learn_validator.dart';
 import '../../shared/course_icons/course_icon_picker.dart';
 import '../../shared/course_icons/course_icon_selector.dart';
@@ -281,6 +282,7 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
                         key: ObjectKey(editor),
                         target: target,
                         focusRequest: _aiFocusRequest,
+                        onDocumentUndo: editor._restoreFromHistory,
                         onSubmitted: (instruction, audioPath, token, history) =>
                             editor._ai.submit(
                               package,
