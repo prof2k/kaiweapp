@@ -38,4 +38,17 @@ void main() {
       r'$5 for a notebook. Then \(x \to y\).',
     );
   });
+
+  test('flattens emphasis nested inside emphasis', () {
+    expect(
+      normalizeCourseText('saying, *"She said she *was* happy"*). That'),
+      'saying, *"She said she* **was** *happy"*). That',
+    );
+    expect(normalizeCourseText('*a* and *b*'), '*a* and *b*');
+    expect(
+      normalizeCourseText('**like** and *mangoes*'),
+      '**like** and *mangoes*',
+    );
+    expect(normalizeCourseText('*it *was*.*'), '*it* **was**.');
+  });
 }
