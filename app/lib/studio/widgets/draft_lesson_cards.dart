@@ -463,34 +463,207 @@ class _QuizQuestionControllers {
   }
 }
 
+class _PreviewTypography {
+  static const measure = 629.0;
+  static const gap = 30.0;
+  static const body = TextStyle(
+    fontFamily: 'DM Sans',
+    fontSize: 14,
+    height: 2.1,
+    letterSpacing: -.28,
+    color: Colors.black,
+    fontWeight: FontWeight.w400,
+  );
+  static const eyebrow = TextStyle(
+    fontFamily: 'DM Sans',
+    fontSize: 10,
+    letterSpacing: 4.3,
+    color: Color(0xFF0C0C0C),
+    height: 1,
+  );
+  static const title = TextStyle(
+    fontFamily: 'Slippery Trial',
+    fontSize: 32,
+    height: 1,
+    letterSpacing: -.64,
+    color: Colors.black,
+    fontWeight: FontWeight.w400,
+  );
+  static const section = TextStyle(
+    fontFamily: 'Slippery Trial',
+    fontSize: 25,
+    height: 1.2,
+    letterSpacing: -.5,
+    color: Colors.black,
+    fontWeight: FontWeight.w400,
+  );
+  static const subheading = TextStyle(
+    fontFamily: 'Slippery Trial',
+    fontSize: 20,
+    height: 1.2,
+    letterSpacing: -.4,
+    color: Colors.black,
+    fontWeight: FontWeight.w400,
+  );
+}
+
+class _PreviewMarkdown extends StatelessWidget {
+  const _PreviewMarkdown(this.markdown);
+
+  final String markdown;
+
+  static final _heading = RegExp(r'^#{1,6}\s+');
+  static final _number = RegExp(r'^(\s*)(\d+)[.)](\s+)');
+  static final _bullet = RegExp(r'^\s*[-*+]\s+');
+  static final _fence = RegExp(r'^\s*(`{3,}|~{3,})');
+
+  List<String> _blocks() {
+    final blocks = <String>[];
+    final lines = <String>[];
+    var kind = '';
+    String? fence;
+    var number = 1;
+
+    void flush() {
+      if (lines.isNotEmpty) blocks.add(lines.join('\n'));
+      lines.clear();
+      kind = '';
+    }
+
+    for (final line in markdown.replaceAll('\r\n', '\n').split('\n')) {
+      if (fence != null) {
+        lines.add(line);
+        if (line.trimLeft().startsWith(fence)) {
+          fence = null;
+          flush();
+        }
+        continue;
+      }
+      if (_fence.firstMatch(line) case final match?) {
+        flush();
+        fence = match.group(1)!;
+        lines.add(line);
+        continue;
+      }
+      if (line.trim().isEmpty) {
+        flush();
+        continue;
+      }
+      if (_heading.hasMatch(line)) {
+        flush();
+        blocks.add(line);
+        continue;
+      }
+
+      final ordered = _number.firstMatch(line);
+      final nextKind = ordered != null
+          ? 'ordered'
+          : _bullet.hasMatch(line)
+          ? 'bullet'
+          : 'body';
+      if (nextKind != kind) {
+        flush();
+        kind = nextKind;
+        number = int.tryParse(ordered?.group(2) ?? '') ?? 1;
+      }
+      lines.add(
+        ordered == null
+            ? line
+            : '${ordered.group(1)}${number++}. ${line.substring(ordered.end)}',
+      );
+    }
+    flush();
+    return blocks;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GptMarkdownTheme(
+      gptThemeData: GptMarkdownThemeData(
+        brightness: Theme.of(context).brightness,
+        autoAddDividerLineAfterH1: false,
+        h1: _PreviewTypography.title,
+        h2: _PreviewTypography.section,
+        h3: _PreviewTypography.subheading,
+        h4: _PreviewTypography.subheading,
+        h5: _PreviewTypography.subheading,
+        h6: _PreviewTypography.subheading,
+      ),
+      child: Column(
+        spacing: _PreviewTypography.gap,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final block in _blocks())
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: _heading.hasMatch(block)
+                    ? double.infinity
+                    : _PreviewTypography.measure,
+              ),
+              child: KaiweCourseText(block, style: _PreviewTypography.body),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _QuizPanel extends StatelessWidget {
-  const _QuizPanel({required this.blocks, this.isEditing = false});
+  const _QuizPanel({required this.blocks, this.onEdit});
 
   final List<LessonBlock> blocks;
-  final bool isEditing;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(42, 36, 42, 48),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(40, 30, 40, 40),
       decoration: BoxDecoration(
         color: KaiweColors.cream,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: KaiweColors.line),
+        borderRadius: BorderRadius.circular(30),
+        border: Border.all(color: const Color(0xFFE1E1E1)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Quiz', style: TextStyle(fontSize: 25)),
-          const SizedBox(height: 28),
-          for (var index = 0; index < blocks.length; index++) ...[
-            _QuestionBlock(
-              number: index + 1,
-              question: blocks[index].question!,
-              isEditing: isEditing,
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(
+              'Quiz',
+              style: _PreviewTypography.section.copyWith(
+                height: 1,
+                color: KaiweColors.ink,
+              ),
             ),
-            if (index < blocks.length - 1) const Divider(height: 52),
-          ],
+          ),
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 723),
+              child: Column(
+                children: [
+                  for (var index = 0; index < blocks.length; index++)
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        border: index == 0
+                            ? null
+                            : const Border(
+                                top: BorderSide(color: Color(0xFFD4D4D4)),
+                              ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 50),
+                        child: _QuestionBlock(
+                          number: index + 1,
+                          question: blocks[index].question!,
+                          onEdit: onEdit,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -501,80 +674,114 @@ class _QuestionBlock extends StatelessWidget {
   const _QuestionBlock({
     required this.number,
     required this.question,
-    this.isEditing = false,
+    this.onEdit,
   });
 
   final int number;
   final QuestionBlock question;
-  final bool isEditing;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 30,
-          height: 30,
-          decoration: const BoxDecoration(
-            color: KaiweColors.ink,
-            shape: BoxShape.circle,
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: KaiweColors.ink.withValues(alpha: .9),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              '$number',
+              style: _PreviewTypography.body.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+                height: 1,
+              ),
+            ),
           ),
-          alignment: Alignment.center,
-          child: Text('$number', style: const TextStyle(color: Colors.white)),
-        ),
-        const SizedBox(width: 56),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (isEditing)
-                Row(
-                  children: [
-                    Expanded(
-                      child: KaiweCourseText(
-                        question.question,
-                        style: const TextStyle(fontSize: 18),
+          SizedBox(width: constraints.maxWidth >= 601 ? 96 : 12),
+          Flexible(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 475),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: _PreviewTypography.gap,
+                children: [
+                  Row(
+                    spacing: 10,
+                    children: [
+                      Expanded(
+                        child: Row(
+                          spacing: 10,
+                          children: [
+                            Flexible(
+                              child: KaiweCourseText(
+                                question.question,
+                                inlineOnly: true,
+                                style: _PreviewTypography.subheading.copyWith(
+                                  height: 1,
+                                  color: KaiweColors.ink,
+                                ),
+                              ),
+                            ),
+                            if (onEdit != null)
+                              GestureDetector(
+                                onTap: onEdit,
+                                child: Semantics(
+                                  button: true,
+                                  label: 'Edit quiz in lesson',
+                                  child: SvgPicture.asset(
+                                    KaiweAssets.editPen,
+                                    width: 11,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                    SvgPicture.asset(
-                      KaiweAssets.editPen,
-                      width: 18,
-                      colorFilter: const ColorFilter.mode(
-                        KaiweColors.mutedInk,
-                        BlendMode.srcIn,
+                      const SizedBox(
+                        width: 13.5,
+                        height: 17,
+                        child: FittedBox(child: Icon(Icons.auto_awesome)),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    const Icon(
-                      Icons.auto_awesome,
-                      size: 18,
-                      color: KaiweColors.mutedInk,
-                    ),
-                  ],
-                )
-              else
-                KaiweCourseText(
-                  question.question,
-                  style: const TextStyle(fontSize: 18),
-                ),
-              const SizedBox(height: 18),
-              for (var index = 0; index < question.options.length; index++)
-                _AnswerOption(
-                  letter: String.fromCharCode(65 + index),
-                  text: question.options[index],
-                  selected: index == question.correctIndex,
-                  isEditing: isEditing,
-                  description: isEditing ? question.explanations[index] : null,
-                ),
-              if (isEditing) ...[
-                const SizedBox(height: 8),
-                _HintSection(text: question.hint),
-              ],
-            ],
+                    ],
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (
+                        var index = 0;
+                        index < question.options.length;
+                        index++
+                      ) ...[
+                        if (index > 0)
+                          const Divider(
+                            height: 1,
+                            thickness: 1,
+                            color: Color(0xFFE1E1E1),
+                          ),
+                        _AnswerOption(
+                          letter: String.fromCharCode(65 + index),
+                          text: question.options[index],
+                          selected: index == question.correctIndex,
+                          description: question.explanations[index],
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (question.hint.trim().isNotEmpty)
+                    _HintSection(text: question.hint),
+                ],
+              ),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -584,191 +791,164 @@ class _LessonBlockView extends StatelessWidget {
 
   final LessonBlock block;
 
+  Widget _heading(TextStyle style) => KaiweCourseText(
+    block.title ?? block.text ?? '',
+    style: style,
+    inlineOnly: true,
+  );
+
   @override
   Widget build(BuildContext context) {
     return switch (block.type) {
-      LessonBlockType.heading => Padding(
-        padding: const EdgeInsets.only(top: 24),
-        child: KaiweCourseText(
-          block.title ?? block.text ?? '',
-          style: const TextStyle(
-            fontFamily: 'Slippery Trial',
-            fontSize: 34,
-            height: 1.12,
-          ),
-        ),
-      ),
-      LessonBlockType.heading2 => Padding(
-        padding: const EdgeInsets.only(top: 24),
-        child: KaiweCourseText(
-          block.title ?? block.text ?? '',
-          style: const TextStyle(
-            fontFamily: 'Slippery Trial',
-            fontSize: 28,
-            height: 1.15,
-          ),
-        ),
-      ),
-      LessonBlockType.heading3 => Padding(
-        padding: const EdgeInsets.only(top: 20),
-        child: KaiweCourseText(
-          block.title ?? block.text ?? '',
-          style: const TextStyle(
-            fontFamily: 'Slippery Trial',
-            fontSize: 23,
-            height: 1.18,
-          ),
-        ),
-      ),
-      LessonBlockType.paragraph => Padding(
-        padding: const EdgeInsets.only(top: 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (block.title != null) ...[
-              KaiweCourseText(
-                block.title!,
-                style: const TextStyle(
-                  fontFamily: 'Slippery Trial',
-                  fontSize: 28,
-                  height: 1.15,
-                ),
-              ),
-              const SizedBox(height: 18),
-            ],
+      LessonBlockType.heading => _heading(_PreviewTypography.title),
+      LessonBlockType.heading2 => _heading(_PreviewTypography.section),
+      LessonBlockType.heading3 => _heading(_PreviewTypography.subheading),
+      LessonBlockType.paragraph => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: _PreviewTypography.gap,
+        children: [
+          if (block.title != null)
             KaiweCourseText(
-              block.text ?? '',
-              style: const TextStyle(fontSize: 17, height: 1.8),
+              block.title!,
+              style: _PreviewTypography.section,
+              inlineOnly: true,
             ),
-          ],
-        ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: _PreviewTypography.measure,
+            ),
+            child: KaiweCourseText(
+              block.text ?? '',
+              style: _PreviewTypography.body,
+            ),
+          ),
+        ],
       ),
-      LessonBlockType.bulletList => Padding(
-        padding: const EdgeInsets.only(top: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final item
-                in (block.text ?? '')
-                    .split(RegExp(r'\r?\n'))
-                    .where((l) => l.trim().isNotEmpty))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6, left: 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Padding(
-                      padding: EdgeInsets.only(top: 8, right: 12),
-                      child: CircleAvatar(
-                        radius: 3,
-                        backgroundColor: KaiweColors.ink,
-                      ),
-                    ),
-                    Expanded(
-                      child: KaiweCourseText(
-                        item.trim(),
-                        style: const TextStyle(height: 1.8),
-                      ),
-                    ),
-                  ],
+      LessonBlockType.bulletList || LessonBlockType.numberedList => _list(),
+      LessonBlockType.highlight => _highlight(),
+      LessonBlockType.definitions => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: _PreviewTypography.gap,
+        children: [
+          Row(
+            children: [
+              const SizedBox(
+                width: 30,
+                height: 30,
+                child: Center(
+                  child: Text('📌', style: TextStyle(fontSize: 25, height: 1)),
                 ),
               ),
-          ],
-        ),
-      ),
-      LessonBlockType.numberedList => Padding(
-        padding: const EdgeInsets.only(top: 16),
-        child: Builder(
-          builder: (context) {
-            final items = (block.text ?? '')
-                .split(RegExp(r'\r?\n'))
-                .where((l) => l.trim().isNotEmpty)
-                .toList();
-            return Column(
+              const SizedBox(width: 10),
+              Flexible(
+                child: KaiweCourseText(
+                  block.title ?? 'Key Definitions/Summary',
+                  style: _PreviewTypography.section,
+                ),
+              ),
+            ],
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: _PreviewTypography.measure,
+            ),
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (var i = 0; i < items.length; i++)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6, left: 8),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          width: 24,
-                          child: Text(
-                            '${i + 1}.',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w600,
-                              height: 1.8,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: KaiweCourseText(
-                            items[i].trim(),
-                            style: const TextStyle(height: 1.8),
-                          ),
-                        ),
-                      ],
+                for (final entry in block.items.entries)
+                  KaiweCourseText(
+                    '**${entry.key}** – ${entry.value}',
+                    inlineOnly: true,
+                    style: _PreviewTypography.body.copyWith(
+                      fontSize: 16,
+                      letterSpacing: -.32,
+                      color: KaiweColors.ink,
                     ),
                   ),
               ],
-            );
-          },
-        ),
-      ),
-      LessonBlockType.highlight => Padding(
-        padding: const EdgeInsets.only(top: 34),
-        child: Container(
-          width: 630,
-          padding: const EdgeInsets.all(28),
-          decoration: BoxDecoration(
-            color: KaiweColors.blueSoft,
-            borderRadius: BorderRadius.circular(28),
+            ),
           ),
-          child: Row(
-            children: [
-              SvgPicture.asset(KaiweAssets.highlight, width: 30),
-              const SizedBox(width: 22),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    KaiweCourseText(
-                      (block.title ?? 'Highlight').toUpperCase(),
-                      style: const TextStyle(
-                        color: KaiweColors.blue,
-                        letterSpacing: 7,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    KaiweCourseText(
-                      block.text ?? '',
-                      style: const TextStyle(color: KaiweColors.blue),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      LessonBlockType.definitions => Padding(
-        padding: const EdgeInsets.only(top: 36),
-        child: _KeyDefinitionsSection(
-          title: block.title ?? 'Key Definitions/Summary',
-          items: block.items,
-        ),
+        ],
       ),
       LessonBlockType.textInput ||
       LessonBlockType.audioResponse ||
-      LessonBlockType.imageResponse => Padding(
-        padding: const EdgeInsets.only(top: 28),
-        child: _ResponsePrompt(block: block),
-      ),
+      LessonBlockType.imageResponse => _ResponsePrompt(block: block),
       LessonBlockType.multipleChoice => const SizedBox.shrink(),
     };
+  }
+
+  Widget _list() {
+    final items = (block.text ?? '')
+        .split(RegExp(r'\r?\n(?=\S)'))
+        .where((item) => item.trim().isNotEmpty)
+        .toList();
+    final numbered = block.type == LessonBlockType.numberedList;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: _PreviewTypography.measure),
+      child: Column(
+        children: [
+          for (var i = 0; i < items.length; i++)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                SizedBox(
+                  width: numbered ? 30 : 21,
+                  child: Text(
+                    numbered ? '${i + 1}.' : '  •',
+                    style: _PreviewTypography.body,
+                  ),
+                ),
+                Expanded(
+                  child: KaiweCourseText(
+                    items[i].replaceAll(RegExp(r'\n[ \t]+'), '\n').trim(),
+                    style: _PreviewTypography.body,
+                    inlineOnly: true,
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _highlight() {
+    const ink = Color(0xFF0E4D8F);
+    return Container(
+      width: _PreviewTypography.measure,
+      padding: const EdgeInsets.all(25),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEDF6FF),
+        borderRadius: BorderRadius.circular(30),
+      ),
+      child: Row(
+        spacing: 20,
+        children: [
+          SvgPicture.asset(KaiweAssets.highlight, width: 30, height: 30),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 5,
+              children: [
+                KaiweCourseText(
+                  (block.title ?? 'Highlight').toUpperCase(),
+                  style: _PreviewTypography.eyebrow.copyWith(color: ink),
+                ),
+                KaiweCourseText(
+                  block.text ?? '',
+                  style: _PreviewTypography.body.copyWith(
+                    fontSize: 16,
+                    letterSpacing: -.32,
+                    color: ink,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -809,70 +989,84 @@ class _AnswerOption extends StatelessWidget {
   const _AnswerOption({
     required this.letter,
     required this.text,
-    this.selected = false,
-    this.isEditing = false,
+    required this.selected,
     this.description,
   });
 
   final String letter;
   final String text;
   final bool selected;
-  final bool isEditing;
   final String? description;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: selected ? Colors.white : Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: EdgeInsets.fromLTRB(
+            15,
+            15,
+            15,
+            selected || (description?.trim().isEmpty ?? true) ? 15 : 0,
+          ),
+          decoration: BoxDecoration(
+            color: selected ? Colors.white : Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(
+            spacing: 20,
             children: [
-              CircleAvatar(
-                radius: 15,
-                backgroundColor: selected
-                    ? const Color(0xFF5BBE78)
-                    : Colors.white,
+              Container(
+                width: 30,
+                height: 30,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: selected
+                      ? const Color(0xFF45AC64).withValues(alpha: .9)
+                      : null,
+                  border: selected ? null : Border.all(color: KaiweColors.ink),
+                ),
                 child: Text(
                   letter,
-                  style: TextStyle(
+                  style: _PreviewTypography.body.copyWith(
+                    height: 1,
                     color: selected ? Colors.white : KaiweColors.ink,
                   ),
                 ),
               ),
-              const SizedBox(width: 20),
               Expanded(
                 child: KaiweCourseText(
                   text,
-                  style: TextStyle(
-                    color: selected ? KaiweColors.green : KaiweColors.ink,
+                  style: _PreviewTypography.body.copyWith(
+                    height: selected ? 1.2 : 2.1,
+                    fontWeight: FontWeight.w500,
+                    color: selected ? const Color(0xFF197836) : KaiweColors.ink,
                   ),
                 ),
               ),
             ],
           ),
-          if (isEditing && description != null) ...[
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.only(left: 50),
-              child: KaiweCourseText(
-                description!,
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: KaiweColors.mutedInk,
-                  height: 1.6,
-                ),
-              ),
+        ),
+        if (description case final explanation?
+            when explanation.trim().isNotEmpty)
+          Padding(
+            padding: EdgeInsets.fromLTRB(63, selected ? 15 : 0, 30, 15),
+            child: KaiweCourseText(
+              explanation,
+              style: _previewExplanationStyle,
             ),
-          ],
-        ],
-      ),
+          ),
+      ],
     );
   }
 }
+
+const _previewExplanationStyle = TextStyle(
+  fontFamily: 'DM Sans',
+  fontSize: 13,
+  letterSpacing: -.26,
+  color: Color(0xFF404040),
+  height: 1.4,
+);

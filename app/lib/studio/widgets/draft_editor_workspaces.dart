@@ -693,28 +693,19 @@ class _PreviewWorkspace extends StatelessWidget {
               ? null
               : _PreviewEditButton(onTap: () => onEditStep(2)),
           child: _ReviewSurface(
+            previewPage: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Overview',
-                  style: TextStyle(
-                    fontFamily: 'Slippery Trial',
-                    fontSize: 34,
-                    height: 1.1,
-                  ),
-                ),
-                const SizedBox(height: 18),
+                const Text('Overview', style: _PreviewTypography.title),
+                const SizedBox(height: _PreviewTypography.gap),
                 if (package.course.overview.trim().isEmpty)
                   const Text(
                     'No overview has been generated yet.',
-                    style: TextStyle(fontSize: 16, height: 1.85),
+                    style: _PreviewTypography.body,
                   )
                 else
-                  KaiweCourseText(
-                    package.course.overview,
-                    style: const TextStyle(fontSize: 14, height: 1.68),
-                  ),
+                  _PreviewMarkdown(package.course.overview),
                 const SizedBox(height: 32),
                 _ReviewMetricWrap(
                   metrics: [
@@ -811,20 +802,25 @@ class _PreviewWorkspace extends StatelessWidget {
 }
 
 class _ReviewSurface extends StatelessWidget {
-  const _ReviewSurface({required this.child, this.tone = Colors.white});
+  const _ReviewSurface({
+    required this.child,
+    this.tone = Colors.white,
+    this.previewPage = false,
+  });
 
   final Widget child;
   final Color tone;
+  final bool previewPage;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(34),
+      padding: EdgeInsets.all(previewPage ? 40 : 34),
       decoration: BoxDecoration(
         color: tone,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: KaiweColors.line),
+        borderRadius: BorderRadius.circular(previewPage ? 40 : 28),
+        border: previewPage ? null : Border.all(color: KaiweColors.line),
       ),
       child: child,
     );
@@ -1076,11 +1072,21 @@ class _PreviewLessonReviewCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final contentBlocks = _visiblePreviewBlocks(lesson);
     final quizBlocks = lesson.blocks
-        .where((block) => block.type == LessonBlockType.multipleChoice)
+        .where(
+          (block) =>
+              block.type == LessonBlockType.multipleChoice &&
+              block.question != null,
+        )
         .toList();
+    final hasIntro =
+        contentBlocks.isNotEmpty &&
+        contentBlocks.first.type == LessonBlockType.paragraph &&
+        contentBlocks.first.title == null;
     return _ReviewSurface(
+      previewPage: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: _PreviewTypography.gap,
         children: [
           Row(
             children: [
@@ -1090,37 +1096,28 @@ class _PreviewLessonReviewCard extends StatelessWidget {
                   children: [
                     Text(
                       'LESSON ${index + 1}',
-                      style: const TextStyle(letterSpacing: 8, fontSize: 11),
+                      style: _PreviewTypography.eyebrow,
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 20),
                     KaiweCourseText(
                       lesson.title,
-                      style: const TextStyle(
-                        fontFamily: 'Slippery Trial',
-                        fontSize: 31,
-                        height: 1.1,
-                      ),
+                      style: _PreviewTypography.title,
+                      inlineOnly: true,
                     ),
+                    if (hasIntro) ...[
+                      const SizedBox(height: 20),
+                      _LessonBlockView(block: contentBlocks.first),
+                    ],
                   ],
                 ),
               ),
               if (onEdit != null) _PreviewEditButton(onTap: onEdit!),
             ],
           ),
-          const SizedBox(height: 26),
-          for (final block in contentBlocks.take(4))
+          for (final block in contentBlocks.skip(hasIntro ? 1 : 0))
             _LessonBlockView(block: block),
-          if (contentBlocks.length > 4) ...[
-            const SizedBox(height: 20),
-            Text(
-              '${contentBlocks.length - 4} more content blocks',
-              style: const TextStyle(color: KaiweColors.mutedInk),
-            ),
-          ],
-          if (quizBlocks.isNotEmpty) ...[
-            const SizedBox(height: 34),
-            _QuizPanel(blocks: quizBlocks, isEditing: false),
-          ],
+          if (quizBlocks.isNotEmpty)
+            _QuizPanel(blocks: quizBlocks, onEdit: onEdit),
         ],
       ),
     );

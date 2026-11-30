@@ -138,23 +138,31 @@ class _HintSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 7,
       children: [
-        Row(
-          children: [
-            SvgPicture.asset(KaiweAssets.hint, width: 20),
-            const SizedBox(width: 10),
-            const Text('Hint', style: TextStyle(fontWeight: FontWeight.w600)),
-          ],
-        ),
-        const SizedBox(height: 10),
-        KaiweCourseText(
-          text,
-          style: const TextStyle(
-            fontSize: 13,
-            color: KaiweColors.mutedInk,
-            height: 1.6,
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: const Color(0xFFE2E2E2),
+            borderRadius: BorderRadius.circular(19),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 7,
+            children: [
+              SvgPicture.asset(KaiweAssets.hint, width: 15, height: 15),
+              Text(
+                'Hint',
+                style: _PreviewTypography.body.copyWith(
+                  height: 1,
+                  fontWeight: FontWeight.w500,
+                  color: KaiweColors.ink,
+                ),
+              ),
+            ],
           ),
         ),
+        KaiweCourseText(text, style: _previewExplanationStyle),
       ],
     );
   }
