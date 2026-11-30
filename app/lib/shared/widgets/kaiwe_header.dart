@@ -25,6 +25,10 @@ class KaiweHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return SafeArea(bottom: false, child: _buildHeader(context));
+  }
+
+  Widget _buildHeader(BuildContext context) {
     final foreground = dark ? Colors.white : KaiweColors.ink;
     final logoColor = dark ? Colors.white : const Color(0xFF3E2E08);
 

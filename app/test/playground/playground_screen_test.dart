@@ -93,7 +93,7 @@ void main() {
     expect(find.text('Teaching Sequence'), findsOneWidget);
     expect(find.text('Divide into equal parts.'), findsOneWidget);
     expect(wrongChoice, findsNothing);
-    await _understand(tester);
+    await _tapVisible(tester, find.text('I understand'));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
     _expectLessonCardBelowHeader(tester);
@@ -103,7 +103,7 @@ void main() {
     await _tapVisible(tester, find.widgetWithText(ExpansionTile, 'Notes'));
     expect(find.text('Teaching Sequence'), findsOneWidget);
     expect(wrongChoice, findsNothing);
-    await _understand(tester);
+    await _tapVisible(tester, find.text('Next: Quiz'));
     expect(find.text('Think about equal parts.'), findsNothing);
     await _tapVisible(tester, find.text('Hint'));
     expect(find.text('Think about equal parts.'), findsOneWidget);
@@ -485,9 +485,6 @@ Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
   await tester.pump(const Duration(milliseconds: 650));
   await tester.pump();
 }
-
-Future<void> _understand(WidgetTester tester) =>
-    _tapVisible(tester, find.text('I understand'));
 
 LearnPackage _packageWithLessons(List<LessonDraft> lessons) {
   final source = buildSampleFractionsPackage();
