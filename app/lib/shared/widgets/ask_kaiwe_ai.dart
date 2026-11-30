@@ -54,6 +54,10 @@ typedef KaiweAiTextSubmit =
       ValueChanged<InferenceProgress> onProgress,
     );
 
+class KaiweAiConversation {
+  final _messages = <_AskKaiweAiMessage>[];
+}
+
 class AskKaiweAiBar extends StatefulWidget {
   const AskKaiweAiBar({
     this.hintText = 'Ask Fyre anything about this course...',
@@ -61,6 +65,7 @@ class AskKaiweAiBar extends StatefulWidget {
         'Ask for a rewrite, a clearer objective, or a quick check on this draft.',
     this.onSubmitted,
     this.onClose,
+    this.conversation,
     this.panel = false,
     super.key,
   });
@@ -71,6 +76,7 @@ class AskKaiweAiBar extends StatefulWidget {
         'Ask for a rewrite, a clearer objective, or a quick check on this draft.',
     this.onSubmitted,
     this.onClose,
+    this.conversation,
     super.key,
   }) : panel = true;
 
@@ -79,6 +85,7 @@ class AskKaiweAiBar extends StatefulWidget {
   final KaiweAiTextSubmit? onSubmitted;
   final VoidCallback? onClose;
   final bool panel;
+  final KaiweAiConversation? conversation;
 
   @override
   State<AskKaiweAiBar> createState() => _AskKaiweAiBarState();
@@ -89,7 +96,9 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
   late final AnimationController _glowController;
   final TextEditingController _controller = TextEditingController();
   final ScrollController _conversationController = ScrollController();
-  final List<_AskKaiweAiMessage> _messages = [];
+  final _localConversation = KaiweAiConversation();
+  List<_AskKaiweAiMessage> get _messages =>
+      (widget.conversation ?? _localConversation)._messages;
   InferenceCancellationToken? _requestToken;
   InferenceRoute? _route;
   bool working = false;

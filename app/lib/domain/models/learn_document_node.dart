@@ -32,17 +32,20 @@ final class LearnSection {
     required this.id,
     required this.title,
     required this.nodes,
+    this.summary,
   });
 
   final String id;
   final String title;
   final List<LearnNode> nodes;
+  final String? summary;
 
   LearnSection copyWith({String? id, String? title, List<LearnNode>? nodes}) {
     return LearnSection(
       id: id ?? this.id,
       title: title ?? this.title,
       nodes: nodes ?? this.nodes,
+      summary: summary,
     );
   }
 }

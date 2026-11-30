@@ -1974,6 +1974,7 @@ Return only valid JSON matching LessonDraft:
 {
   "id": "same stable id from target submodule",
   "title": "same title from target submodule",
+  "summary": "3–5 short student-facing Markdown bullets covering the main ideas",
   "content": [
     {"id": "block-id", "type": "markdown", "content": "## Heading\\n\\nShort spoken explanation. Do not repeat the submodule title as the first heading.", "config": null},
     {"id": "highlight-id", "type": "markdown", "content": "::highlight\\nImportant idea\\n::", "config": {"component": "highlight"}},
@@ -2064,6 +2065,7 @@ Teaching rules:
       'properties': {
         'id': {'type': 'string'},
         'title': {'type': 'string'},
+        'summary': {'type': 'string'},
         'content': {
           'type': 'array',
           'minItems': 3,
@@ -2201,7 +2203,7 @@ Teaching rules:
           },
         },
       },
-      'required': ['id', 'title', 'content'],
+      'required': ['id', 'title', 'summary', 'content'],
     },
   };
 

@@ -16,6 +16,8 @@ import '../../domain/models/learn_package.dart';
 import '../../domain/models/lesson_block.dart';
 import '../../domain/models/student_progress_report.dart';
 
+enum LessonStage { notes, summary, quiz }
+
 class PlaygroundViewModel extends ChangeNotifier {
   PlaygroundViewModel({
     required LearnPackage package,
@@ -70,6 +72,45 @@ class PlaygroundViewModel extends ChangeNotifier {
   DateTime? _progressUpdatedAt;
   final Set<String> _unlockedLessonIds = {};
   final Set<String> _understoodLessonIds = {};
+  final _lessonStages = <String, LessonStage>{};
+  final _reachedStages = <String, LessonStage>{};
+
+  LessonStage get selectedStage => lessonStage(_selectedLessonIndex);
+
+  LessonStage lessonStage(int index) =>
+      _lessonStages[_package.course.lessons[index].id] ?? LessonStage.notes;
+  LessonStage get reachedStage =>
+      _reachedStages[_selectedLessonId] ?? LessonStage.notes;
+
+  Future<void> showLessonStage(LessonStage stage) async {
+    if (stage.index > reachedStage.index || stage == selectedStage) return;
+    _lessonStages[_selectedLessonId] = stage;
+    _unlockFollowingLessonIfMastered();
+    final write = _persistProgress();
+    notifyListeners();
+    await write;
+  }
+
+  Future<void> advanceLessonStage() async {
+    if (selectedStage == LessonStage.quiz) return;
+    final next = LessonStage.values[selectedStage.index + 1];
+    if (next.index > reachedStage.index) {
+      _reachedStages[_selectedLessonId] = next;
+    }
+    if (next == LessonStage.quiz) _understoodLessonIds.add(_selectedLessonId);
+    await showLessonStage(next);
+  }
+
+  void _unlockFollowingLessonIfMastered() {
+    if (reachedStage != LessonStage.quiz || !selectedLessonReadyToAdvance) {
+      return;
+    }
+    final nextIndex = _selectedLessonIndex + 1;
+    if (nextIndex < _package.course.lessons.length) {
+      _unlockedLessonIds.add(_package.course.lessons[nextIndex].id);
+    }
+  }
+
   final Map<String, Set<String>> _completedBlocksByLesson = {};
   final Map<String, Set<String>> _waivedBlocksByLesson = {};
   final Map<String, Map<String, bool>> _blockCorrectnessByLesson = {};
@@ -236,6 +277,8 @@ class PlaygroundViewModel extends ChangeNotifier {
       _selectedLessonIndex = 0;
       _unlockedLessonIds.clear();
       _understoodLessonIds.clear();
+      _lessonStages.clear();
+      _reachedStages.clear();
       _completedBlocksByLesson.clear();
       _waivedBlocksByLesson.clear();
       _blockCorrectnessByLesson.clear();
@@ -360,7 +403,7 @@ class PlaygroundViewModel extends ChangeNotifier {
         ? explanation
         : locallyCorrect
         ? 'Nice. This check is complete.'
-        : 'Not quite. ${question.hint}';
+        : 'Not quite. Try again or open the hint.';
     _feedbackBlockId = block.id;
     _routeLabel = 'Checked on device';
     _feedbackRoute = null;
@@ -414,7 +457,7 @@ class PlaygroundViewModel extends ChangeNotifier {
           ? 'Nice. This check is complete.'
           : explanations.join('\n');
     } else {
-      _feedback = 'Not quite. ${question.hint}';
+      _feedback = 'Not quite. Try again or open the hint.';
     }
     _feedbackBlockId = block.id;
     _routeLabel = 'Checked on device';
@@ -698,7 +741,7 @@ class PlaygroundViewModel extends ChangeNotifier {
           : canGradeLocally
           ? locallyCorrect
                 ? 'Nice. This check is complete.'
-                : 'Not quite. ${block.question?.hint ?? 'Try again before moving on.'}'
+                : 'Not quite. Try again or open the hint.'
           : attachments.isNotEmpty
           ? 'Kaiwe captured your answer but could not evaluate it. Nothing was '
                 'marked complete. ${inferenceErrorMessage(error)}'
@@ -742,6 +785,7 @@ class PlaygroundViewModel extends ChangeNotifier {
     completed.add(block.id);
     _waivedBlocksByLesson[lessonId]?.remove(block.id);
     _touchSelectedLesson();
+    _unlockFollowingLessonIfMastered();
   }
 
   void _recordBlockWaiver(LessonBlock block) {
@@ -753,6 +797,7 @@ class PlaygroundViewModel extends ChangeNotifier {
         .putIfAbsent(lessonId, () => <String, int>{})
         .update(block.id, (count) => count + 1, ifAbsent: () => 1);
     _touchSelectedLesson();
+    _unlockFollowingLessonIfMastered();
   }
 
   void _touchSelectedLesson() {
@@ -819,9 +864,19 @@ class PlaygroundViewModel extends ChangeNotifier {
     _lessonUpdatedAt.clear();
     _aiHelpInteractionsByLesson.clear();
     _selectedChoiceIndexes.clear();
+    _lessonStages.clear();
+    _reachedStages.clear();
     for (final lesson in _package.course.lessons) {
       final savedLesson = progress?.lessons[lesson.id];
       if (savedLesson == null) continue;
+      final stage = LessonStage.values
+          .where((value) => value.name == savedLesson.stage)
+          .firstOrNull;
+      final reached = LessonStage.values
+          .where((value) => value.name == savedLesson.reachedStage)
+          .firstOrNull;
+      if (stage != null) _lessonStages[lesson.id] = stage;
+      if (reached != null) _reachedStages[lesson.id] = reached;
       final blockIds = lesson.blocks.map((block) => block.id).toSet();
       final completed = savedLesson.completedBlockIds.intersection(blockIds);
       final waived = savedLesson.waivedBlockIds.intersection(blockIds);
@@ -981,13 +1036,16 @@ class PlaygroundViewModel extends ChangeNotifier {
           _blockAttemptsByLesson[lesson.id] ?? const <String, int>{};
       final interactions = _aiHelpInteractionsByLesson[lesson.id] ?? 0;
       final updatedAt = _lessonUpdatedAt[lesson.id];
-      if (completed.isNotEmpty ||
+      if (_lessonStages.containsKey(lesson.id) ||
+          completed.isNotEmpty ||
           waived.isNotEmpty ||
           correctness.isNotEmpty ||
           attempts.isNotEmpty ||
           interactions > 0 ||
           updatedAt != null) {
         lessons[lesson.id] = PlaygroundLessonProgress(
+          stage: _lessonStages[lesson.id]?.name,
+          reachedStage: _reachedStages[lesson.id]?.name,
           completedBlockIds: completed,
           waivedBlockIds: waived,
           blockCorrectness: correctness,

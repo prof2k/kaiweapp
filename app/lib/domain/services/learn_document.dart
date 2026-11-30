@@ -90,6 +90,7 @@ class LearnDocument {
         LearnSection(
           id: idFor(lesson.id, LearnEditIdAllocator.sectionPrefix),
           title: lesson.title,
+          summary: lesson.summary,
           nodes: [
             for (final block in lesson.blocks)
               _nodeFromBlock(block, allocator, idFor),
@@ -178,6 +179,7 @@ class LearnDocument {
           LessonDraft(
             id: section.id,
             title: section.title,
+            summary: section.summary,
             blocks: [
               for (final node in section.nodes)
                 if (node.toLessonBlock() != null) node.toLessonBlock()!,
