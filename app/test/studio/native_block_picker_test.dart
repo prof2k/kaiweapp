@@ -237,9 +237,14 @@ void main() {
       final added = find.byKey(const ValueKey('ai-added-item-l-Examples-2'));
       expect(edited, findsOneWidget);
       expect(added, findsOneWidget);
-      expect(find.text('Edited 1 block · Examples'), findsOneWidget);
+      expect(tester.getTopLeft(edited).dy, inInclusiveRange(80, 500));
+      expect(
+        find.text('Added 1 item · Edited 1 item · Examples'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Show'));
       await tester.pumpAndSettle();
+      expect(tester.getTopLeft(edited).dy, inInclusiveRange(80, 500));
       expect(edited, findsOneWidget);
       expect(added, findsOneWidget);
 

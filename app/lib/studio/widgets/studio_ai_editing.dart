@@ -152,18 +152,41 @@ class _StudioAiEditing {
       final added = changes.values.where((diff) => diff.before == null).length;
       final removed = changes.values.where((diff) => diff.after == null).length;
       final edited = changes.length - added - removed;
-      final summary = [
-        if (added > 0) 'Added $added ${added == 1 ? 'block' : 'blocks'}',
-        if (edited > 0) 'Edited $edited ${edited == 1 ? 'block' : 'blocks'}',
-        if (removed > 0)
-          'Removed $removed ${removed == 1 ? 'block' : 'blocks'}',
-      ].join(' · ');
+      final before = first.before;
+      final changed = first.after;
+      final listChanges =
+          before != null &&
+              changed != null &&
+              (changed.type == LessonBlockType.bulletList ||
+                  changed.type == LessonBlockType.numberedList)
+          ? _listItemDiffs(before.text, changed.text ?? '')
+                .where((item) => item.added || item.edited || item.removed)
+                .toList()
+          : null;
+      final summary = listChanges != null && changes.length == 1
+          ? _changeSummary(
+              listChanges.where((item) => item.added).length,
+              listChanges.where((item) => item.edited).length,
+              listChanges.where((item) => item.removed).length,
+              'item',
+            )
+          : _changeSummary(added, edited, removed, 'block');
       return KaiweAiChange(
         summary: target.blockId == null
             ? summary
             : '$summary · ${target.label}',
-        before: first.before == null ? null : _aiBlockText(first.before!),
-        after: first.after == null ? null : _aiBlockText(first.after!),
+        before:
+            listChanges
+                ?.map((item) => item.before)
+                .whereType<String>()
+                .join('\n') ??
+            (before == null ? null : _aiBlockText(before)),
+        after:
+            listChanges
+                ?.map((item) => item.after)
+                .whereType<String>()
+                .join('\n') ??
+            (changed == null ? null : _aiBlockText(changed)),
         onShow: () => _present(
           changes,
           mark: identical(_lastChange, changeId),
@@ -432,6 +455,12 @@ class _StudioAiEditing {
   }
 }
 
+String _changeSummary(int added, int edited, int removed, String noun) => [
+  if (added > 0) 'Added $added $noun${added == 1 ? '' : 's'}',
+  if (edited > 0) 'Edited $edited $noun${edited == 1 ? '' : 's'}',
+  if (removed > 0) 'Removed $removed $noun${removed == 1 ? '' : 's'}',
+].join(' · ');
+
 List<LessonBlock> _scopedBlocks(LessonDraft lesson, KaiweAiEditTarget target) {
   if (target.blockId == null) return lesson.blocks;
   final start = lesson.blocks.indexWhere((block) => block.id == target.blockId);
@@ -561,41 +590,34 @@ class _AiDocumentBlock extends StatelessWidget {
     final list =
         after.type == LessonBlockType.bulletList ||
         after.type == LessonBlockType.numberedList;
-    final marked = DecoratedBox(
+    final tint = added ? _aiAddedColor : _aiEditedColor;
+    final marked = Stack(
       key: ValueKey('ai-${added ? 'added' : 'edited'}-block-${after.id}'),
-      position: DecorationPosition.foreground,
-      decoration: BoxDecoration(
-        border: Border(
-          left: BorderSide(
-            color: (added ? _aiAddedColor : _aiEditedColor).withValues(
-              alpha: .75,
-            ),
-            width: 2,
+      clipBehavior: Clip.none,
+      children: [
+        if (animating && !list)
+          Positioned.fill(
+            child: ColoredBox(color: _aiAddedColor.withValues(alpha: .09)),
           ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (animating && before != null && !list)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 6),
+                child: _removedText(_aiBlockText(before)),
+              ),
+            child,
+          ],
         ),
-      ),
-      child: Stack(
-        children: [
-          if (animating && !list)
-            Positioned.fill(
-              child: ColoredBox(color: _aiAddedColor.withValues(alpha: .09)),
-            ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (animating && before != null && !list)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 3,
-                    horizontal: 6,
-                  ),
-                  child: _removedText(_aiBlockText(before)),
-                ),
-              child,
-            ],
-          ),
-        ],
-      ),
+        Positioned(
+          left: -8,
+          top: 3,
+          bottom: 3,
+          width: 2,
+          child: ColoredBox(color: tint.withValues(alpha: .75)),
+        ),
+      ],
     );
     return animating && added ? _AiDiffMotion(child: marked) : marked;
   }

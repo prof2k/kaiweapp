@@ -1701,7 +1701,7 @@ class _EditorBlockRow extends StatelessWidget {
       width: 26,
       child: isBullet
           ? const Padding(
-              padding: EdgeInsets.only(top: 9),
+              padding: EdgeInsets.only(top: 9, left: 6),
               child: Align(
                 alignment: Alignment.topLeft,
                 child: CircleAvatar(

@@ -296,7 +296,10 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
                             ? null
                             : () =>
                                   _openAi(editor, editor._ai.wholeLessonTarget),
-                        onClose: () => setState(() => _showAi = false),
+                        onClose: () {
+                          FocusManager.instance.primaryFocus?.unfocus();
+                          setState(() => _showAi = false);
+                        },
                       ),
                     ),
                   ),
@@ -635,9 +638,12 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
     final targetContext = key.currentContext;
     if (targetContext == null) return;
     final targetRenderObject = targetContext.findRenderObject();
-    final viewport = targetRenderObject == null
-        ? null
-        : RenderAbstractViewport.maybeOf(targetRenderObject);
+    var viewport = RenderAbstractViewport.maybeOf(targetRenderObject);
+    // Document blocks live inside a shrink-wrapped, non-scrolling reorder
+    // list. Reveal them in the enclosing Studio scroll viewport.
+    while (viewport is RenderShrinkWrappingViewport) {
+      viewport = RenderAbstractViewport.maybeOf(viewport.parent);
+    }
     if (targetRenderObject == null ||
         viewport == null ||
         !_scrollController.hasClients) {

@@ -617,7 +617,7 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
   final _input = TextEditingController();
   final _focus = FocusNode();
   final _scroll = ScrollController();
-  final _recorder = AudioRecorder();
+  AudioRecorder? _recorder;
   final _messages = <_EditPanelMessage>[];
   InferenceCancellationToken? _token;
   bool _working = false;
@@ -644,7 +644,7 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
     _input.dispose();
     _focus.dispose();
     _scroll.dispose();
-    unawaited(_recorder.dispose());
+    if (_recorder case final recorder?) unawaited(recorder.dispose());
     super.dispose();
   }
 
@@ -1029,20 +1029,21 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
 
   Future<void> _toggleRecording() async {
     try {
+      final recorder = _recorder ??= AudioRecorder();
       if (_recording) {
-        final path = await _recorder.stop();
+        final path = await recorder.stop();
         if (!mounted) return;
         setState(() => _recording = false);
         if (path != null) await _submit('Voice note', path);
         return;
       }
-      if (!await _recorder.hasPermission()) {
+      if (!await recorder.hasPermission()) {
         throw StateError('Allow microphone access to record a voice note.');
       }
       final directory = await getTemporaryDirectory();
       final path =
           '${directory.path}${Platform.pathSeparator}kaiwe-edit-${DateTime.now().microsecondsSinceEpoch}.m4a';
-      await _recorder.start(
+      await recorder.start(
         const RecordConfig(encoder: AudioEncoder.aacLc),
         path: path,
       );
