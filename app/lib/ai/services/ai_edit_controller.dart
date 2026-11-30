@@ -180,6 +180,8 @@ class KaiweAiEditController {
     const base =
         'Return one typed action. Apply clear requests and confirmations of a pending proposal from recentConversation. '
         'For vague requests, return propose_edit with the literal proposedText and a valid targetId. '
+        'For open-ended requests that name no change (for example "can we work on this?"), return ask_clarifying_question '
+        'with a message offering two or three concrete edits you could make to this scope. '
         'Use targetType block or selection for replacements and section for additions. '
         'For requested additions, return insert_after with targetId set to the last relevant block ID '
         'in scope, lessonId set to its lesson, and content containing the actual new Markdown. '

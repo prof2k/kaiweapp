@@ -169,7 +169,7 @@ class _StudioAiEditing {
       final after = next.course.lessons.single;
       final changes = _studioDiffs(baseline, after);
       if (changes.isEmpty) {
-        throw StateError('The requested edit made no changes.');
+        throw const _NoAiChange();
       }
       await _commit(baseline, after, token: cancellation);
       final changeId = Object();
@@ -226,9 +226,23 @@ class _StudioAiEditing {
       );
     }
 
+    KaiweAiChange? change;
+    try {
+      change = edits.isEmpty ? null : await apply(edits, cancellation: token);
+    } on _NoAiChange {
+      return KaiweAiPanelReply(
+        response: KaiweAiEditResponse(
+          message:
+              'Nothing needed changing there. Tell me what to change, '
+              'for example "make this simpler for Primary 1" or '
+              '"add a local example".',
+          route: response.route,
+        ),
+      );
+    }
     return KaiweAiPanelReply(
       response: response,
-      change: edits.isEmpty ? null : await apply(edits, cancellation: token),
+      change: change,
       proposalText: proposal?.proposedText,
       proposalTarget: proposal?.targetId,
       onApply: proposal == null
@@ -852,4 +866,8 @@ List<_AiListItemDiff> _listItemDiffs(String? before, String after) {
   j = next.length;
   flushGap();
   return changes;
+}
+
+class _NoAiChange implements Exception {
+  const _NoAiChange();
 }
