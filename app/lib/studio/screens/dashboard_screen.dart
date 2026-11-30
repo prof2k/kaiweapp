@@ -31,7 +31,12 @@ class DashboardScreen extends StatelessWidget {
               Expanded(child: Container(color: KaiweColors.paper)),
             ],
           ),
-          const Positioned(left: 0, right: 0, top: 0, child: KaiweHeader()),
+          const Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            child: KaiweHeader(mode: KaiweMode.studio),
+          ),
           Positioned.fill(
             top: 160,
             child: SingleChildScrollView(

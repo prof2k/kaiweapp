@@ -189,7 +189,7 @@ class _CreateCourseScreenState extends State<CreateCourseScreen> {
                 height: 255,
                 child: Stack(
                   children: [
-                    const KaiweHeader(),
+                    const KaiweHeader(mode: KaiweMode.studio),
                     Positioned.fill(
                       top: 144,
                       child: LayoutBuilder(

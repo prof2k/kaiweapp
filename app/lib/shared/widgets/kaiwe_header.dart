@@ -14,23 +14,52 @@ class KaiweHeader extends StatelessWidget {
     this.dark = false,
     this.compact = false,
     this.showModePill = true,
-    this.mode = KaiweMode.studio,
+    this.mode,
     super.key,
   });
 
   final bool dark;
   final bool compact;
   final bool showModePill;
-  final KaiweMode mode;
+
+  /// The side of Kaiwe this header belongs to. When null (shared screens such
+  /// as Settings and Notifications) it follows the user's role: students are
+  /// in the Playground, teachers in the Studio.
+  final KaiweMode? mode;
+
+  KaiweMode _resolveMode(BuildContext context) {
+    if (mode != null) return mode!;
+    final role = KaiweScope.of(context).userProfileRepository.profile?.role;
+    return role == KaiweUserRole.pupil
+        ? KaiweMode.playground
+        : KaiweMode.studio;
+  }
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(bottom: false, child: _buildHeader(context));
+    return SafeArea(
+      bottom: false,
+      child: AnimatedBuilder(
+        // Rebuild when the role changes so the mode badge follows it.
+        animation: KaiweScope.of(context).userProfileRepository,
+        builder: (context, _) => LayoutBuilder(
+          builder: (context, constraints) => _buildHeader(
+            context,
+            // The full header (greeting pill + icon buttons) needs ~700px;
+            // narrower screens such as phones get the compact layout.
+            compact: compact || constraints.maxWidth < _compactBreakpoint,
+          ),
+        ),
+      ),
+    );
   }
 
-  Widget _buildHeader(BuildContext context) {
+  static const double _compactBreakpoint = 700;
+
+  Widget _buildHeader(BuildContext context, {required bool compact}) {
     final foreground = dark ? Colors.white : KaiweColors.ink;
     final logoColor = dark ? Colors.white : const Color(0xFF3E2E08);
+    final mode = _resolveMode(context);
 
     if (compact) {
       return Padding(
