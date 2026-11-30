@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ModelRuntimeSettings {
-  const ModelRuntimeSettings({this.allowFirebaseCloudInference = false});
+  const ModelRuntimeSettings({this.allowFirebaseCloudInference = true});
 
   final bool allowFirebaseCloudInference;
 }
@@ -50,7 +50,9 @@ class SharedPreferencesModelRuntimeSettingsStore
 
   @override
   ModelRuntimeSettings loadSettings() => ModelRuntimeSettings(
-    allowFirebaseCloudInference: _preferences.getBool(_cloudKey) ?? false,
+    allowFirebaseCloudInference:
+        _preferences.getBool(_cloudKey) ??
+        const ModelRuntimeSettings().allowFirebaseCloudInference,
   );
 
   @override

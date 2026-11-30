@@ -68,6 +68,7 @@ final class AppleInferenceChannel {
       let cloudLocation = arguments["cloudLocation"] as? String
       let useLimitedUseAppCheckTokens = arguments["useLimitedUseAppCheckTokens"] as? Bool ?? false
       let maximumTokens = arguments["maximumTokens"] as? Int
+      let streaming = arguments["streaming"] as? Bool ?? false
       activeRequests[id] = Task { @MainActor in
         defer { activeRequests.removeValue(forKey: id) }
         do {
@@ -78,7 +79,10 @@ final class AppleInferenceChannel {
             maximumTokens: maximumTokens,
             cloudModel: cloudModel,
             cloudLocation: cloudLocation,
-            useLimitedUseAppCheckTokens: useLimitedUseAppCheckTokens
+            useLimitedUseAppCheckTokens: useLimitedUseAppCheckTokens,
+            onOutput: streaming ? { text in
+              self.channel.invokeMethod("output", arguments: ["id": id, "text": text])
+            } : nil
           )
           try Task.checkCancellation()
           result(text)
@@ -103,7 +107,8 @@ final class AppleInferenceChannel {
     maximumTokens: Int?,
     cloudModel: String?,
     cloudLocation: String?,
-    useLimitedUseAppCheckTokens: Bool
+    useLimitedUseAppCheckTokens: Bool,
+    onOutput: ((String) -> Void)?
   ) async throws -> String {
     guard #available(iOS 26.0, macOS 26.0, *) else { throw ModelUnavailable() }
 
@@ -129,6 +134,15 @@ final class AppleInferenceChannel {
     }
 
     let options = GenerationOptions(maximumResponseTokens: maximumTokens)
+    if let onOutput {
+      var text = ""
+      for try await snapshot in session.streamResponse(to: prompt, options: options) {
+        try Task.checkCancellation()
+        text = snapshot.content
+        onOutput(text)
+      }
+      return text
+    }
     return try await session.respond(to: prompt, options: options).content
   }
 

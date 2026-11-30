@@ -90,45 +90,49 @@ class _FirebaseAIClient implements InferenceClient {
   Future<bool> get isAvailable async => true;
 
   @override
-  Future<InferenceResponse> complete(InferenceRequest request) =>
-      _complete(request);
-
-  Future<InferenceResponse> _complete(
-    InferenceRequest request, {
-    void Function(String)? onText,
-  }) async {
-    final preferOnDevice = canRunOnDevice(request);
+  Future<InferenceResponse> complete(InferenceRequest request) async {
     final response = await _request(
       request,
-      preferOnDevice: preferOnDevice,
-      onText: preferOnDevice ? null : onText,
+      preferOnDevice: canRunOnDevice(request),
     );
     try {
-      if (response.text.isEmpty) {
-        throw const InvalidInferenceResponseException();
-      }
-      validateStructuredResponse(request, response.structured);
-      return response;
+      return _validated(request, response);
     } on InvalidInferenceResponseException {
       if (response.route != InferenceRoute.browserOnDevice || !_allowCloud()) {
         rethrow;
       }
-      final retry = await _request(request, preferOnDevice: false);
-      validateStructuredResponse(request, retry.structured);
-      return retry;
+      return _validated(
+        request,
+        await _request(request, preferOnDevice: false),
+      );
     }
   }
+
+  InferenceResponse _validated(
+    InferenceRequest request,
+    InferenceResponse response,
+  ) {
+    if (response.text.isEmpty) throw const InvalidInferenceResponseException();
+    validateStructuredResponse(request, response.structured);
+    return response;
+  }
+
+  InferenceRoute? _source(String? value) => switch (value?.toLowerCase()) {
+    'on_device' => InferenceRoute.browserOnDevice,
+    'in_cloud' => InferenceRoute.firebaseAI,
+    _ => null,
+  };
 
   Future<InferenceResponse> _request(
     InferenceRequest request, {
     required bool preferOnDevice,
-    void Function(String)? onText,
+    void Function(String, InferenceRoute)? onText,
   }) async {
     final cancellation = request.cancellationToken;
     cancellation?.throwIfCancelled();
     final allowCloud = _allowCloud();
     if (!allowCloud && !preferOnDevice) {
-      throw const InferenceUnavailableException(cloudRequiredMessage);
+      throw const CloudInferenceRequiredException();
     }
     if (request.attachments.isEmpty &&
         (request.audioAssetPath != null || request.imageAssetPath != null)) {
@@ -162,8 +166,9 @@ class _FirebaseAIClient implements InferenceClient {
           requestJson,
           onText == null
               ? null
-              : ((JSString delta) {
-                  if (active) onText(delta.toDart);
+              : ((JSString delta, JSString source) {
+                  final route = _source(source.toDart);
+                  if (active && route != null) onText(delta.toDart, route);
                 }).toJS,
         ).toDart,
         cancellation,
@@ -171,13 +176,15 @@ class _FirebaseAIClient implements InferenceClient {
       );
       final payload = jsonDecode(result.toDart) as Map<String, dynamic>;
       final error = payload['error'];
-      if (error is String) throw InferenceUnavailableException(error);
-      final source = switch ((payload['inferenceSource'] as String?)
-          ?.toLowerCase()) {
-        'on_device' => InferenceRoute.browserOnDevice,
-        'in_cloud' => InferenceRoute.firebaseAI,
-        _ => throw const InvalidInferenceResponseException(),
-      };
+      if (error is String) {
+        if (!allowCloud && preferOnDevice) {
+          throw CloudInferenceRequiredException(error);
+        }
+        throw InferenceUnavailableException(error);
+      }
+      final source =
+          _source(payload['inferenceSource'] as String?) ??
+          (throw const InvalidInferenceResponseException());
       final text = (payload['text'] as String?)?.trim() ?? '';
       if (text.isEmpty && source == InferenceRoute.firebaseAI) {
         throw const InvalidInferenceResponseException();
@@ -199,47 +206,56 @@ class _FirebaseAIClient implements InferenceClient {
 
   @override
   Stream<InferenceStreamChunk> completeStream(InferenceRequest request) =>
-      Stream.multi((controller) async {
-        final token = InferenceCancellationToken();
-        controller.onCancel = token.cancel;
-        unawaited(
-          request.cancellationToken?.whenCancelled.then(
-            (_) => token.cancel(request.cancellationToken!.reason),
-          ),
-        );
-        if (request.cancellationToken case final parent?
-            when parent.isCancelled) {
-          token.cancel(parent.reason);
-        }
-        final accumulated = StringBuffer();
-        try {
-          final response = await _complete(
-            request.withCancellationToken(token),
-            onText: (delta) {
-              if (token.isCancelled) return;
-              accumulated.write(delta);
-              controller.add(
-                InferenceStreamChunk(
-                  route: route,
-                  textDelta: delta,
-                  accumulatedText: accumulated.toString(),
-                ),
-              );
-            },
-          );
-          controller.add(
+      inferenceCallbackStream(request, (request, emit) async {
+        InferenceRoute? currentSource;
+        final buffer = StringBuffer();
+        void onText(String delta, InferenceRoute source) {
+          if (source != currentSource) {
+            if (currentSource == InferenceRoute.browserOnDevice &&
+                source == InferenceRoute.firebaseAI &&
+                buffer.toString().trim().isNotEmpty) {
+              emit(InferenceStreamChunk.cloudContinuation);
+            }
+            buffer.clear();
+            currentSource = source;
+          }
+          if (delta.isEmpty) return;
+          buffer.write(delta);
+          emit(
             InferenceStreamChunk(
-              route: response.route,
-              textDelta: accumulated.isEmpty ? response.text : '',
-              accumulatedText: response.text,
-              structured: response.structured,
-              done: true,
+              route: source,
+              textDelta: delta,
+              accumulatedText: buffer.toString(),
             ),
           );
-        } catch (error, stackTrace) {
-          if (!controller.isClosed) controller.addError(error, stackTrace);
-        } finally {
-          await controller.close();
         }
+
+        var response = await _request(
+          request,
+          preferOnDevice: canRunOnDevice(request),
+          onText: onText,
+        );
+        try {
+          _validated(request, response);
+        } on InvalidInferenceResponseException {
+          if (response.route != InferenceRoute.browserOnDevice ||
+              !_allowCloud()) {
+            rethrow;
+          }
+          onText('', InferenceRoute.firebaseAI);
+          response = _validated(
+            request,
+            await _request(request, preferOnDevice: false, onText: onText),
+          );
+        }
+        emit(
+          InferenceStreamChunk(
+            route: response.route,
+            textDelta: buffer.isEmpty ? response.text : '',
+            accumulatedText: response.text,
+            structured: response.structured,
+            done: true,
+          ),
+        );
       });
 }

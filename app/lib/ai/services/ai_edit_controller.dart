@@ -31,36 +31,42 @@ class KaiweAiEditController {
     String? audioAssetPath,
     InferenceCancellationToken? cancellationToken,
     List<KaiweAiEditTurn> recentTurns = const [],
+    void Function(InferenceProgress)? onProgress,
   }) async {
     final attachments = await _audioAttachments(audioAssetPath);
     final focused =
         target != null && target.kind != KaiweAiEditTargetKind.course;
-    final response = await _router.complete(
-      InferenceRequest(
-        systemPrompt: PromptTemplates.editCourse,
-        prompt: '${_editPrompt(target)}\n\nTeacher instruction: $instruction',
-        audioAssetPath: audioAssetPath,
-        attachments: attachments,
-        context: {
-          ..._contextFor(package, target),
-          if (recentTurns.isNotEmpty)
-            'recentConversation': [
-              for (final turn in recentTurns.reversed.take(8).toList().reversed)
-                {
-                  'role': turn.role,
-                  'text': turn.text.length > 800
-                      ? turn.text.substring(0, 800)
-                      : turn.text,
-                },
-            ],
-        },
-        expectedSchema: _toolRegistry.fallbackSchema,
-        validateStructured: (value) => _isValidResponse(value, package, target),
-        purpose: focused ? 'ai_edit' : 'ai_edit_course',
-        maxOutputTokens: focused ? null : 2048,
-        cancellationToken: cancellationToken,
-      ),
+    final request = InferenceRequest(
+      systemPrompt: PromptTemplates.editCourse,
+      prompt: '${_editPrompt(target)}\n\nTeacher instruction: $instruction',
+      audioAssetPath: audioAssetPath,
+      attachments: attachments,
+      context: {
+        ..._contextFor(package, target),
+        if (recentTurns.isNotEmpty)
+          'recentConversation': [
+            for (final turn in recentTurns.reversed.take(8).toList().reversed)
+              {
+                'role': turn.role,
+                'text': turn.text.length > 800
+                    ? turn.text.substring(0, 800)
+                    : turn.text,
+              },
+          ],
+      },
+      expectedSchema: _toolRegistry.fallbackSchema,
+      validateStructured: (value) => _isValidResponse(value, package, target),
+      purpose: focused ? 'ai_edit' : 'ai_edit_course',
+      maxOutputTokens: focused ? null : 2048,
+      cancellationToken: cancellationToken,
     );
+    final response = onProgress == null
+        ? await _router.complete(request)
+        : await _router.completeWithProgress(
+            request,
+            onProgress,
+            field: 'message',
+          );
     return _responseFromInference(response, package: package, target: target);
   }
 

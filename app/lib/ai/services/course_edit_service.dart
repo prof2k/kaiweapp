@@ -38,6 +38,7 @@ class CourseEditService {
     String? audioAssetPath,
     InferenceCancellationToken? cancellationToken,
     List<KaiweAiEditTurn> recentTurns = const [],
+    void Function(InferenceProgress)? onProgress,
   }) async {
     final result = await _controller.edit(
       package: package,
@@ -46,6 +47,7 @@ class CourseEditService {
       audioAssetPath: audioAssetPath,
       cancellationToken: cancellationToken,
       recentTurns: recentTurns,
+      onProgress: onProgress,
     );
     return CourseEditResult(response: result, route: result.route!);
   }

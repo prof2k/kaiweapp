@@ -11,6 +11,7 @@ class AppleFoundationModelsClient implements InferenceClient {
 
   static const _channel = MethodChannel('com.kaiwe.app/apple_inference');
   static int _nextRequest = 0;
+  static final _outputs = <String, void Function(String)>{};
 
   @override
   InferenceRoute get route => InferenceRoute.appleFoundationModels;
@@ -64,6 +65,7 @@ class AppleFoundationModelsClient implements InferenceClient {
   Future<String> generate(
     InferenceRequest request, {
     ({String model, String location, bool useLimitedUseAppCheckTokens})? cloud,
+    void Function(String)? onOutput,
   }) async {
     final requestId = '${_nextRequest++}';
     final cancellation = request.cancellationToken;
@@ -75,10 +77,15 @@ class AppleFoundationModelsClient implements InferenceClient {
             '${jsonEncode(inferenceSchema(request))}',
     ].join('\n\n');
     try {
+      if (onOutput != null) {
+        _channel.setMethodCallHandler(_handleOutput);
+        _outputs[requestId] = onOutput;
+      }
       final pending = _channel.invokeMethod<String>('generate', {
         'id': requestId,
         'prompt': inferencePrompt(request),
         'instructions': instructions,
+        if (onOutput != null) 'streaming': true,
         'maximumTokens':
             request.maxOutputTokens ?? (cloud == null ? 750 : null),
         if (cloud != null) ...{
@@ -117,6 +124,16 @@ class AppleFoundationModelsClient implements InferenceClient {
       throw const InferenceUnavailableException(
         'Apple Intelligence is unavailable in this build.',
       );
+    } finally {
+      _outputs.remove(requestId);
+    }
+  }
+
+  static Future<void> _handleOutput(MethodCall call) async {
+    if (call.method == 'output' && call.arguments is Map) {
+      final arguments = call.arguments as Map;
+      final text = arguments['text'];
+      if (text is String) _outputs[arguments['id']]?.call(text);
     }
   }
 
@@ -139,14 +156,41 @@ class AppleFoundationModelsClient implements InferenceClient {
   }
 
   @override
-  Stream<InferenceStreamChunk> completeStream(InferenceRequest request) async* {
-    final response = await complete(request);
-    yield InferenceStreamChunk(
-      route: route,
-      textDelta: response.text,
-      accumulatedText: response.text,
-      structured: response.structured,
-      done: true,
+  Stream<InferenceStreamChunk> completeStream(
+    InferenceRequest request, {
+    ({String model, String location, bool useLimitedUseAppCheckTokens})? cloud,
+  }) => inferenceCallbackStream(request, (request, emit) async {
+    final source = cloud == null ? route : InferenceRoute.firebaseAI;
+    var previous = '';
+    final text = await generate(
+      request,
+      cloud: cloud,
+      onOutput: (snapshot) {
+        if (snapshot == previous) return;
+        emit(
+          InferenceStreamChunk(
+            route: source,
+            textDelta: snapshot.startsWith(previous)
+                ? snapshot.substring(previous.length)
+                : snapshot,
+            accumulatedText: snapshot,
+          ),
+        );
+        previous = snapshot;
+      },
     );
-  }
+    final structured = request.expectsJson
+        ? parseInferenceJson(text)
+        : const <String, Object?>{};
+    validateStructuredResponse(request, structured);
+    emit(
+      InferenceStreamChunk(
+        route: source,
+        textDelta: previous.isEmpty ? text : '',
+        accumulatedText: text,
+        structured: structured,
+        done: true,
+      ),
+    );
+  });
 }

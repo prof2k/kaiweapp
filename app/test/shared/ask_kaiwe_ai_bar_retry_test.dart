@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
@@ -16,7 +18,7 @@ void main() {
               width: 420,
               height: 760,
               child: AskKaiweAiBar.panel(
-                onSubmitted: (_, _) async {
+                onSubmitted: (_, _, _) async {
                   responseNumber += 1;
                   return responseNumber == 1
                       ? const InferenceResponse(
@@ -59,7 +61,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: AskKaiweAiBar(
-            onSubmitted: (_, _) async {
+            onSubmitted: (_, _, _) async {
               attempts += 1;
               throw Exception('temporary failure');
             },
@@ -84,5 +86,66 @@ void main() {
 
     expect(attempts, 2);
     expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets('tutor replaces its partial bubble when cloud takes over', (
+    tester,
+  ) async {
+    final finish = Completer<InferenceResponse>();
+    late ValueChanged<InferenceProgress> emit;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AskKaiweAiBar.panel(
+            onSubmitted: (_, _, onProgress) {
+              emit = onProgress;
+              return finish.future;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'Explain this.');
+    await tester.tap(find.byTooltip('Send message'));
+    await tester.pump();
+    emit((
+      text: 'Local partial',
+      route: InferenceRoute.appleFoundationModels,
+      continuingInCloud: false,
+      done: false,
+    ));
+    await tester.pump();
+    expect(find.text('Local partial'), findsOneWidget);
+    expect(find.text('On-device'), findsOneWidget);
+    emit((
+      text: '',
+      route: InferenceRoute.firebaseAI,
+      continuingInCloud: true,
+      done: false,
+    ));
+    await tester.pump();
+    expect(find.text('Local partial'), findsOneWidget);
+    expect(find.text('Continuing in the cloud…'), findsOneWidget);
+    emit((
+      text: 'Cloud partial',
+      route: InferenceRoute.firebaseAI,
+      continuingInCloud: false,
+      done: false,
+    ));
+    await tester.pump();
+    expect(find.text('Local partial'), findsNothing);
+    expect(find.text('On-device'), findsNothing);
+    expect(find.text('Cloud partial'), findsOneWidget);
+    expect(find.text('Cloud'), findsOneWidget);
+    finish.complete(
+      const InferenceResponse(
+        route: InferenceRoute.firebaseAI,
+        text: 'Cloud partial answer',
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Cloud partial'), findsNothing);
+    expect(find.text('Cloud partial answer'), findsOneWidget);
+    expect(find.text('Cloud'), findsOneWidget);
   });
 }

@@ -54,6 +54,7 @@ class _StudioAiEditing {
     String? audioPath,
     InferenceCancellationToken token,
     List<KaiweAiEditTurn> history,
+    ValueChanged<InferenceProgress> onProgress,
   ) async {
     if (!editor.mounted) throw StateError('Open the lesson to continue.');
     final services = KaiweScope.of(editor.context);
@@ -82,6 +83,7 @@ class _StudioAiEditing {
       audioAssetPath: audioPath,
       cancellationToken: token,
       recentTurns: history,
+      onProgress: onProgress,
     );
     token.throwIfCancelled();
     final response = result.response;

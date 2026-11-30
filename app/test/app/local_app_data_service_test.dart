@@ -107,6 +107,6 @@ void main() {
     );
     expect(draftProgress.loadProgress('user-package').currentStep, 1);
     expect(await playgroundProgress.loadProgress(progressCourse), isNull);
-    expect(modelSettings.settings.allowFirebaseCloudInference, isFalse);
+    expect(modelSettings.settings.allowFirebaseCloudInference, isTrue);
   });
 }

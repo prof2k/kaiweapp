@@ -87,7 +87,7 @@ class _AppleFirebaseAIClient implements InferenceClient {
   void _requireCloud(InferenceRequest request) {
     request.cancellationToken?.throwIfCancelled();
     if (!_allowCloud()) {
-      throw const InferenceUnavailableException(cloudRequiredMessage);
+      throw const CloudInferenceRequiredException();
     }
   }
 
@@ -184,31 +184,64 @@ class _AppleFirebaseAIClient implements InferenceClient {
   }
 
   @override
-  Stream<InferenceStreamChunk> completeStream(InferenceRequest request) async* {
+  Stream<InferenceStreamChunk> completeStream(InferenceRequest request) =>
+      inferenceCallbackStream(request, _stream);
+
+  Future<void> _stream(
+    InferenceRequest request,
+    void Function(InferenceStreamChunk) emit,
+  ) async {
+    StreamIterator<GenerateContentResponse>? responses;
     try {
       final content = _content(request);
       final ai = await _prepareCloud(request);
+      if (request.purpose == 'student_tutor' &&
+          !request.expectsJson &&
+          request.attachments.isEmpty &&
+          await _foundationModels.supportsCloudAdapter) {
+        _requireCloud(request);
+        await for (final chunk in _foundationModels.completeStream(
+          request,
+          cloud: (
+            model: _model,
+            location: _location,
+            useLimitedUseAppCheckTokens: _useLimitedUseAppCheckTokens,
+          ),
+        )) {
+          emit(chunk);
+        }
+        return;
+      }
       final buffer = StringBuffer();
-      final stream = _modelFor(ai, request).generateContentStream(content);
-      await for (final response in stream.timeout(_timeout)) {
-        request.cancellationToken?.throwIfCancelled();
-        final delta = response.text;
+      responses = StreamIterator(
+        _modelFor(ai, request).generateContentStream(content),
+      );
+      while (await awaitInference(
+        responses.moveNext(),
+        request.cancellationToken,
+        _timeout,
+      )) {
+        final delta = responses.current.text;
         if (delta == null || delta.isEmpty) continue;
         buffer.write(delta);
-        yield InferenceStreamChunk(
-          route: route,
-          textDelta: delta,
-          accumulatedText: buffer.toString(),
+        emit(
+          InferenceStreamChunk(
+            route: route,
+            textDelta: delta,
+            accumulatedText: buffer.toString(),
+          ),
         );
       }
       request.cancellationToken?.throwIfCancelled();
       final text = buffer.toString().trim();
-      yield InferenceStreamChunk(
-        route: route,
-        textDelta: '',
-        accumulatedText: text,
-        structured: _structured(request, text),
-        done: true,
+      emit(
+        InferenceStreamChunk(
+          route: route,
+          textDelta: '',
+          accumulatedText: text,
+          structured: _structured(request, text),
+          done: true,
+        ),
       );
     } on FirebaseAIException catch (error) {
       throw _unavailable(error.message);
@@ -218,6 +251,8 @@ class _AppleFirebaseAIClient implements InferenceClient {
       throw const InferenceUnavailableException(
         'Firebase AI timed out. Try again.',
       );
+    } finally {
+      unawaited(responses?.cancel());
     }
   }
 

@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
 import '../../ai/inference/inference_client.dart';
+import '../../ai/inference/inference_policy.dart';
 import '../../ai/services/tutor_service.dart';
 import '../../app/user/kaiwe_user_profile.dart';
 import '../../data/repositories/playground_progress_store.dart';
@@ -57,6 +58,10 @@ class PlaygroundViewModel extends ChangeNotifier {
   String? _routeLabel;
   InferenceRoute? _feedbackRoute;
   InferenceCancellationToken? _evaluationToken;
+  String? _assessmentFeedbackBlockId;
+  String? _feedbackStatus;
+  bool _feedbackNeedsCloud = false;
+  Future<void> Function()? _retryFeedback;
   String? _recordingAudioBlockId;
   String? _capturingMediaBlockId;
   bool _reportWorking = false;
@@ -84,6 +89,14 @@ class PlaygroundViewModel extends ChangeNotifier {
   String? get feedbackBlockId => _feedbackBlockId;
   String? get routeLabel => _routeLabel;
   InferenceRoute? get feedbackRoute => _feedbackRoute;
+  bool get _hasAssessmentFeedback =>
+      _assessmentFeedbackBlockId != null &&
+      _assessmentFeedbackBlockId == _feedbackBlockId;
+  String? get feedbackStatus => _hasAssessmentFeedback ? _feedbackStatus : null;
+  bool get feedbackNeedsCloud => _hasAssessmentFeedback && _feedbackNeedsCloud;
+  Future<void> Function()? get retryFeedback =>
+      _hasAssessmentFeedback && !_working ? _retryFeedback : null;
+  bool get evaluating => _evaluationToken != null;
   bool get reportWorking => _reportWorking;
   String? get reportStatusMessage => _reportStatusMessage;
   bool get reportStatusIsError => _reportStatusIsError;
@@ -293,7 +306,10 @@ class PlaygroundViewModel extends ChangeNotifier {
       await _cancelAudioCaptureForNavigation();
     }
     if (_disposed) return;
+    stopEvaluation(notify: false);
     _selectedLessonIndex = index;
+    _assessmentFeedbackBlockId = null;
+    _retryFeedback = null;
     _feedback = null;
     _feedbackRoute = null;
     _feedbackBlockId = null;
@@ -304,9 +320,11 @@ class PlaygroundViewModel extends ChangeNotifier {
   Future<void> markSelectedLessonUnderstood() {
     _understoodLessonIds.add(_selectedLessonId);
     _touchSelectedLesson();
-    _feedback = null;
-    _feedbackRoute = null;
-    _feedbackBlockId = null;
+    if (!evaluating) {
+      _feedback = null;
+      _feedbackRoute = null;
+      _feedbackBlockId = null;
+    }
     final write = _persistProgress();
     notifyListeners();
     return write;
@@ -608,11 +626,24 @@ class PlaygroundViewModel extends ChangeNotifier {
     List<InferenceAttachment> attachments = const [],
     Map<String, Object?> assessmentContext = const {},
   }) async {
+    if (_disposed || _evaluationToken != null) return;
     final token = _evaluationToken = InferenceCancellationToken();
     _working = true;
     _feedback = null;
     _feedbackRoute = null;
-    _feedbackBlockId = null;
+    _feedbackStatus = 'Checking your answer…';
+    _feedbackNeedsCloud = false;
+    _feedbackBlockId = block.id;
+    _assessmentFeedbackBlockId = block.id;
+    _retryFeedback = () => _evaluate(
+      block: block,
+      textAnswer: textAnswer,
+      selectedIndex: selectedIndex,
+      audioAssetPath: audioAssetPath,
+      imageAssetPath: imageAssetPath,
+      attachments: attachments,
+      assessmentContext: assessmentContext,
+    );
     notifyListeners();
     try {
       final result = await _tutorService.evaluate(
@@ -624,22 +655,42 @@ class PlaygroundViewModel extends ChangeNotifier {
         attachments: attachments,
         assessmentContext: assessmentContext,
         cancellationToken: token,
+        onProgress: textAnswer == null
+            ? null
+            : (progress) {
+                if (_disposed || _evaluationToken != token || progress.done) {
+                  return;
+                }
+                if (progress.continuingInCloud) {
+                  _feedbackStatus = continuingInCloudMessage;
+                } else {
+                  _feedbackStatus = null;
+                  _feedback = progress.text;
+                  _feedbackRoute = progress.route;
+                }
+                notifyListeners();
+              },
       );
-      if (_disposed) return;
+      if (_disposed || _evaluationToken != token) return;
+      _feedbackStatus = null;
+      _retryFeedback = null;
       _feedback = result.message;
       _feedbackBlockId = block.id;
       _feedbackRoute = result.route;
       _routeLabel = result.route.label;
       _recordBlockResult(block, result.correct);
     } catch (error) {
-      if (_disposed) return;
+      if (_disposed || _evaluationToken != token) return;
+      _feedbackNeedsCloud = error is CloudInferenceRequiredException;
+      _feedbackRoute = null;
       final canGradeLocally = selectedIndex != null && block.question != null;
       final locallyCorrect =
           canGradeLocally && block.question!.correctIndex == selectedIndex;
       final inferenceUnavailable = error is InferenceUnavailableException;
       if (inferenceUnavailable && !canGradeLocally) {
         _recordBlockWaiver(block);
-      } else if (canGradeLocally || attachments.isEmpty) {
+      } else if (canGradeLocally ||
+          (textAnswer == null && attachments.isEmpty)) {
         _recordBlockResult(block, locallyCorrect);
       }
       _feedback = inferenceUnavailable && !canGradeLocally
@@ -652,14 +703,27 @@ class PlaygroundViewModel extends ChangeNotifier {
           ? 'Kaiwe captured your answer but could not evaluate it. Nothing was '
                 'marked complete. ${inferenceErrorMessage(error)}'
           : inferenceErrorMessage(error);
+      _feedbackStatus = null;
       _feedbackBlockId = block.id;
       _routeLabel = 'Inference unavailable';
     } finally {
-      _evaluationToken = null;
-      _working = false;
-      if (!_disposed) notifyListeners();
+      if (_evaluationToken == token) {
+        _evaluationToken = null;
+        _working = false;
+        if (!_disposed) notifyListeners();
+      }
     }
     await _persistProgress();
+  }
+
+  void stopEvaluation({bool notify = true}) {
+    final token = _evaluationToken;
+    if (token == null) return;
+    token.cancel();
+    _evaluationToken = null;
+    _working = false;
+    _feedbackStatus = 'Answer check stopped.';
+    if (notify && !_disposed) notifyListeners();
   }
 
   void _recordBlockResult(LessonBlock block, bool correct) {

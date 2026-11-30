@@ -111,30 +111,39 @@
 
       const parts = [{ text: prompt }, ...attachments.map((inlineData) => ({ inlineData }))];
       const content = { contents: [{ role: 'user', parts }] };
-      let response;
-      try {
-        response = onText
-          ? await streamResponse(model, content, onText, signal)
-          : (await model.generateContent(content, { signal })).response;
-      } catch (error) {
-        // The SDK falls back when the local model is unavailable. Chrome
-        // exceptions from an attempted run need an explicit cloud retry.
-        if (mode !== InferenceMode.PREFER_ON_DEVICE || signal.aborted
-          || error instanceof aiSdk.AIError
-          || (error.name === 'AbortError' && !localSignal.aborted)) throw error;
-        const cloud = getGenerativeModel(ai, { mode: InferenceMode.ONLY_IN_CLOUD, inCloudParams });
-        response = (await cloud.generateContent(content, { signal })).response;
-        mode = InferenceMode.ONLY_IN_CLOUD;
-      }
-      if (signal.aborted) return JSON.stringify({});
-
       const requestedSource = {
         [InferenceMode.ONLY_IN_CLOUD]: 'in_cloud',
         [InferenceMode.ONLY_ON_DEVICE]: 'on_device',
       }[mode];
+      let lastSource;
+      const notify = (delta, source) => {
+        lastSource = source;
+        onText(delta, source);
+      };
+      let response;
+      let finalSource = requestedSource;
+      try {
+        response = onText
+          ? await streamResponse(model, content, notify, signal, requestedSource)
+          : (await model.generateContent(content, { signal })).response;
+      } catch (error) {
+        // The SDK falls back when the local model is unavailable. Chrome
+        // exceptions from an attempted run need an explicit cloud retry.
+        if (mode !== InferenceMode.PREFER_ON_DEVICE || signal.aborted || lastSource === 'in_cloud'
+          || error instanceof aiSdk.AIError
+          || (error.name === 'AbortError' && !localSignal.aborted)) throw error;
+        const cloud = getGenerativeModel(ai, { mode: InferenceMode.ONLY_IN_CLOUD, inCloudParams });
+        finalSource = 'in_cloud';
+        if (onText && lastSource === 'on_device') onText('', finalSource);
+        response = onText
+          ? await streamResponse(cloud, content, notify, signal, finalSource)
+          : (await cloud.generateContent(content, { signal })).response;
+      }
+      if (signal.aborted) return JSON.stringify({});
+
       return JSON.stringify({
         text: response.text(),
-        inferenceSource: response.inferenceSource ?? requestedSource,
+        inferenceSource: response.inferenceSource ?? finalSource,
       });
     } catch {
       return JSON.stringify({
@@ -147,13 +156,14 @@
     }
   }
 
-  async function streamResponse(model, content, onText, signal) {
+  async function streamResponse(model, content, onText, signal, requestedSource) {
     const { stream, response } = await model.generateContentStream(content, { signal });
     response.catch(() => {});
     for await (const chunk of stream) {
       if (signal.aborted) return undefined;
       const delta = chunk.text();
-      if (delta) onText(delta);
+      const source = chunk.inferenceSource?.toLowerCase() ?? requestedSource;
+      if (delta && source) onText(delta, source);
     }
     return response;
   }

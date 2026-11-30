@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -220,7 +223,9 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await submit('Add one more example to this section.');
+      await tester.enterText(composer, 'Add one more example to this section.');
+      await tester.tap(find.byTooltip('Send instruction'));
+      await tester.pumpAndSettle();
       final document = find.byKey(const ValueKey('lesson-document'));
       final newExample = find.descendant(
         of: document,
@@ -230,6 +235,14 @@ void main() {
         of: document,
         matching: find.text('Practice'),
       );
+      expect(find.text('Added a bread'), findsOneWidget);
+      expect(find.text('Cloud'), findsOneWidget);
+      expect(find.text('Undo'), findsNothing);
+      expect(newExample, findsNothing);
+      client.finishFirstEdit.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Added a bread example.'), findsOneWidget);
+      expect(find.text('Added a bread'), findsNothing);
       expect(find.descendant(of: document, matching: heading), findsOneWidget);
       expect(find.text('Share a cake.'), findsOneWidget);
       expect(newExample, findsOneWidget);
@@ -528,6 +541,7 @@ class _DelayedLearnPackageStore implements LearnPackageStore {
 
 class _ListEditClient implements InferenceClient {
   late InferenceRequest lastRequest;
+  final finishFirstEdit = Completer<void>();
   static const _replacement =
       'Share a cake in quarters.\nSplit some grapes.\nDivide a sandwich.';
 
@@ -598,6 +612,23 @@ class _ListEditClient implements InferenceClient {
   }
 
   @override
-  Stream<InferenceStreamChunk> completeStream(InferenceRequest request) =>
-      throw UnimplementedError();
+  Stream<InferenceStreamChunk> completeStream(InferenceRequest request) async* {
+    final response = await complete(request);
+    if (request.prompt.contains('Add one more example to this section.')) {
+      const partial = '{"message":"Added a bread';
+      yield InferenceStreamChunk(
+        route: route,
+        textDelta: partial,
+        accumulatedText: partial,
+      );
+      await finishFirstEdit.future;
+    }
+    yield InferenceStreamChunk(
+      route: route,
+      textDelta: '',
+      accumulatedText: jsonEncode(response.structured),
+      structured: response.structured,
+      done: true,
+    );
+  }
 }

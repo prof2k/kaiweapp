@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kaiwe/ai/inference/apple_inference_client.dart';
 import 'package:kaiwe/ai/inference/inference_client.dart';
 import 'package:kaiwe/ai/inference/inference_router.dart';
 import 'package:kaiwe/ai/services/tutor_service.dart';
@@ -224,48 +226,101 @@ void main() {
     expect(find.textContaining('saved to'), findsNothing);
   });
 
-  testWidgets('student Ask Kaiwe AI can use Firebase without a local model', (
-    tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({});
-    await tester.binding.setSurfaceSize(const Size(1280, 900));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final package = _packageWithLessons(const [
-      LessonDraft(id: 'help-lesson', title: 'Fraction help', blocks: []),
-    ]);
-    final client = _FirebaseTestClient();
-    final services = KaiweServices(
-      inferenceRouter: InferenceRouter(clients: [client]),
-    );
-    final viewModel = PlaygroundViewModel(
-      package: package,
-      tutorService: services.tutorService,
-    );
+  testWidgets(
+    'tutor streams one cloud bubble when Apple fails before its first chunk',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final package = _packageWithLessons(const [
+        LessonDraft(id: 'help-lesson', title: 'Fraction help', blocks: []),
+      ]);
+      final reply = StreamController<InferenceStreamChunk>(sync: true);
+      final client = _FirebaseTestClient(tutorReply: reply.stream);
+      final apple = _FirebaseTestClient(
+        route: InferenceRoute.appleFoundationModels,
+        failure: const InferenceUnavailableException('Device busy.'),
+      );
+      final services = KaiweServices(
+        inferenceRouter: InferenceRouter(
+          clients: [
+            AppleInferenceClient(
+              systemModel: apple,
+              cloudModel: client,
+              allowCloud: () => true,
+            ),
+          ],
+        ),
+      );
+      final viewModel = PlaygroundViewModel(
+        package: package,
+        tutorService: services.tutorService,
+      );
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: KaiweScope(
-          services: services,
-          child: StudentLessonScreen(
-            viewModel: viewModel,
-            initialLessonIndex: 0,
+      await tester.pumpWidget(
+        MaterialApp(
+          home: KaiweScope(
+            services: services,
+            child: StudentLessonScreen(
+              viewModel: viewModel,
+              initialLessonIndex: 0,
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
+      );
+      await tester.pump(const Duration(milliseconds: 100));
 
-    await tester.enterText(find.byType(TextField), 'Can you explain halves?');
-    await tester.tap(find.byIcon(Icons.arrow_upward));
-    await tester.pump(const Duration(milliseconds: 100));
+      await tester.enterText(find.byType(TextField), 'Can you explain halves?');
+      await tester.tap(find.byIcon(Icons.arrow_upward));
+      await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.text('Cloud'), findsOneWidget);
-    expect(client.requestCount, 1);
-    expect(client.lastRequest?.context['currentLessonId'], 'help-lesson');
-    expect(viewModel.kaiweAiHelpInteractionCount, 1);
+      await tester.pump();
+      expect(apple.requestCount, 1);
+      expect(client.requestCount, 1);
+      expect(find.text('On-device'), findsNothing);
+      expect(find.text('Continuing in the cloud…'), findsNothing);
+      reply.add(
+        const InferenceStreamChunk(
+          route: InferenceRoute.firebaseAI,
+          textDelta: 'One',
+          accumulatedText: 'One',
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump();
+      expect(find.text('One'), findsOneWidget);
+      expect(find.text('Cloud'), findsOneWidget);
+      reply.add(
+        const InferenceStreamChunk(
+          route: InferenceRoute.firebaseAI,
+          textDelta: ' half',
+          accumulatedText: 'One half',
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump();
+      expect(find.text('One'), findsNothing);
+      expect(find.text('One half'), findsOneWidget);
+      reply.add(
+        const InferenceStreamChunk(
+          route: InferenceRoute.firebaseAI,
+          textDelta: '',
+          accumulatedText: 'One half',
+          done: true,
+        ),
+      );
+      unawaited(reply.close());
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump();
+      expect(find.text('One half'), findsOneWidget);
+      expect(find.text('Cloud'), findsOneWidget);
+      expect(client.requestCount, 1);
+      expect(client.lastRequest?.context['currentLessonId'], 'help-lesson');
+      expect(viewModel.kaiweAiHelpInteractionCount, 1);
 
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets(
     'audio answer control records, stops, and submits injected bytes',
@@ -402,9 +457,16 @@ LearnPackage _packageWithLessons(List<LessonDraft> lessons) {
 }
 
 class _FirebaseTestClient implements InferenceClient {
-  _FirebaseTestClient({this.correct = false});
+  _FirebaseTestClient({
+    this.correct = false,
+    this.route = InferenceRoute.firebaseAI,
+    this.tutorReply,
+    this.failure,
+  });
 
   final bool correct;
+  final Exception? failure;
+  final Stream<InferenceStreamChunk>? tutorReply;
   int requestCount = 0;
   InferenceRequest? lastRequest;
 
@@ -412,7 +474,7 @@ class _FirebaseTestClient implements InferenceClient {
   Future<bool> get isAvailable async => true;
 
   @override
-  InferenceRoute get route => InferenceRoute.firebaseAI;
+  final InferenceRoute route;
 
   @override
   Future<InferenceResponse> complete(InferenceRequest request) async {
@@ -428,8 +490,25 @@ class _FirebaseTestClient implements InferenceClient {
   }
 
   @override
-  Stream<InferenceStreamChunk> completeStream(InferenceRequest request) {
-    throw UnimplementedError();
+  Stream<InferenceStreamChunk> completeStream(InferenceRequest request) async* {
+    if (failure case final error?) {
+      requestCount++;
+      throw error;
+    }
+    if (tutorReply case final stream?) {
+      requestCount++;
+      lastRequest = request;
+      yield* stream;
+      return;
+    }
+    final result = await complete(request);
+    yield InferenceStreamChunk(
+      route: route,
+      textDelta: result.text,
+      accumulatedText: result.text,
+      structured: result.structured,
+      done: true,
+    );
   }
 }
 

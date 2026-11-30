@@ -1,5 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kaiwe/ai/inference/inference_client.dart';
+import 'package:kaiwe/ai/inference/inference_policy.dart';
 import 'package:kaiwe/domain/models/ai_edit.dart';
 import 'package:kaiwe/shared/widgets/ask_kaiwe_ai.dart';
 
@@ -9,7 +14,7 @@ void main() {
   ) async {
     final instructions = <String>[];
     await tester.pumpWidget(
-      _host((instruction, _, _, history) async {
+      _host((instruction, _, _, history, _) async {
         instructions.add(instruction);
         if (instructions.length == 2) {
           expect(history.map((turn) => turn.text), [
@@ -49,7 +54,7 @@ void main() {
     var applied = 0;
     await tester.pumpWidget(
       _host(
-        (_, _, _, _) async => KaiweAiPanelReply(
+        (_, _, _, _, _) async => KaiweAiPanelReply(
           response: const KaiweAiEditResponse(
             message: 'I can add a pizza example.',
           ),
@@ -82,7 +87,7 @@ void main() {
     (tester) async {
       var attempts = 0;
       await tester.pumpWidget(
-        _host((_, _, _, _) async {
+        _host((_, _, _, _, _) async {
           attempts++;
           if (attempts == 1) throw StateError('Try again.');
           return const KaiweAiPanelReply(
@@ -91,6 +96,7 @@ void main() {
         }),
       );
       await _submit(tester, 'Try this.');
+      _expectIdle(tester);
       await tester.tap(find.text('Retry'));
       await tester.pumpAndSettle();
       expect(attempts, 2);
@@ -98,6 +104,95 @@ void main() {
       expect(find.text('Ready.'), findsOneWidget);
     },
   );
+
+  testWidgets('stop cancels an edit and retains partial text while idle', (
+    tester,
+  ) async {
+    late InferenceCancellationToken token;
+    final finish = Completer<KaiweAiPanelReply>();
+    await tester.pumpWidget(
+      _host((_, _, cancellation, _, progress) {
+        token = cancellation;
+        progress((
+          text: 'Draft edit',
+          route: InferenceRoute.appleFoundationModels,
+          continuingInCloud: false,
+          done: false,
+        ));
+        return finish.future;
+      }),
+    );
+    await _submit(tester, 'Make this clearer.');
+    expect(find.text('Draft edit'), findsOneWidget);
+    expect(find.text('On-device'), findsOneWidget);
+    await tester.tap(find.byTooltip('Stop response'));
+    await tester.pumpAndSettle();
+
+    expect(token.isCancelled, isTrue);
+    expect(find.text('Draft edit'), findsOneWidget);
+    expect(find.text('Response stopped'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    _expectIdle(tester);
+    finish.complete(
+      const KaiweAiPanelReply(
+        response: KaiweAiEditResponse(message: 'Late response'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Late response'), findsNothing);
+  });
+
+  testWidgets('recording stop failure releases the composer', (tester) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const recorder = MethodChannel('com.llfbandit.record/messages');
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(recorder, (call) async {
+      calls.add(call.method);
+      if (call.method == 'hasPermission') return true;
+      if (call.method == 'stop') throw PlatformException(code: 'stop_failed');
+      return null;
+    });
+    messenger.setMockMethodCallHandler(paths, (_) async => '/tmp');
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(recorder, null);
+      messenger.setMockMethodCallHandler(paths, null);
+    });
+    await tester.pumpWidget(
+      _host((_, _, _, _, _) async {
+        fail('A failed recording must not submit an edit.');
+      }),
+    );
+    await tester.tap(find.byTooltip('Record voice note'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Recording voice note'), findsOneWidget);
+    await tester.tap(find.byTooltip('Stop recording'));
+    await tester.pumpAndSettle();
+
+    expect(calls, containsAllInOrder(['start', 'stop', 'cancel', 'dispose']));
+    expect(
+      find.text('Could not record the voice note. Try again.'),
+      findsOneWidget,
+    );
+    expect(find.text('Retry'), findsOneWidget);
+    _expectIdle(tester);
+  });
+
+  testWidgets('cloud-required failure opens Settings from the inline error', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host((_, _, _, _, _) async {
+        throw const CloudInferenceRequiredException();
+      }),
+    );
+    await _submit(tester, 'Edit this.');
+    _expectIdle(tester);
+    await tester.tap(find.text('Open Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Test settings route'), findsOneWidget);
+  });
 }
 
 Future<void> _submit(WidgetTester tester, String text) async {
@@ -106,7 +201,26 @@ Future<void> _submit(WidgetTester tester, String text) async {
   await tester.pumpAndSettle();
 }
 
+void _expectIdle(WidgetTester tester) {
+  expect(find.byTooltip('Stop response'), findsNothing);
+  expect(find.byTooltip('Stop recording'), findsNothing);
+  expect(
+    tester
+        .widget<IconButton>(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is IconButton && widget.tooltip == 'Send instruction',
+          ),
+        )
+        .onPressed,
+    isNotNull,
+  );
+}
+
 Widget _host(KaiweAiPanelSubmit submit) => MaterialApp(
+  routes: {
+    '/settings': (_) => const Scaffold(body: Text('Test settings route')),
+  },
   home: Scaffold(
     body: KaiweAiEditPanel(
       target: const KaiweAiEditTarget(

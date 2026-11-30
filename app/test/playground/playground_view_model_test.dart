@@ -73,6 +73,43 @@ void main() {
     expect(client.lastRequest?.context['lessonContext'], isA<Map>());
   });
 
+  test('typed feedback streams before correctness is recorded', () async {
+    SharedPreferences.setMockInitialValues({});
+    const block = LessonBlock(
+      id: 'text-check',
+      type: LessonBlockType.textInput,
+      prompt: 'Explain what a fraction means.',
+    );
+    final finish = Completer<void>();
+    final client = _FeedbackInferenceClient(
+      correct: true,
+      finish: finish.future,
+    );
+    final viewModel = PlaygroundViewModel(
+      package: _packageWithBlocks([block]),
+      tutorService: TutorService(router: InferenceRouter(clients: [client])),
+    );
+    final previewShown = Completer<void>();
+    viewModel.addListener(() {
+      if (viewModel.feedback == 'Part of a' && !previewShown.isCompleted) {
+        previewShown.complete();
+      }
+    });
+
+    final evaluation = viewModel.answerText(block, 'An equal part of a whole.');
+    await previewShown.future;
+    expect(viewModel.feedbackRoute, InferenceRoute.firebaseAI);
+    expect(viewModel.working, isTrue);
+    expect(viewModel.lessonMasteryStatus(0).correctCount, 0);
+    expect(viewModel.isBlockComplete(block), isFalse);
+    finish.complete();
+    await evaluation;
+
+    expect(viewModel.feedback, 'Correct.');
+    expect(viewModel.working, isFalse);
+    expect(viewModel.lessonMasteryStatus(0).correctCount, 1);
+  });
+
   test('incorrect text feedback cannot create false mastery', () async {
     SharedPreferences.setMockInitialValues({});
     const block = LessonBlock(
@@ -726,9 +763,10 @@ class _CountingInferenceClient implements InferenceClient {
 }
 
 class _FeedbackInferenceClient implements InferenceClient {
-  _FeedbackInferenceClient({required this.correct});
+  _FeedbackInferenceClient({required this.correct, this.finish});
 
   final bool correct;
+  final Future<void>? finish;
   InferenceRequest? lastRequest;
 
   @override
@@ -751,8 +789,24 @@ class _FeedbackInferenceClient implements InferenceClient {
   }
 
   @override
-  Stream<InferenceStreamChunk> completeStream(InferenceRequest request) {
-    throw UnimplementedError();
+  Stream<InferenceStreamChunk> completeStream(InferenceRequest request) async* {
+    if (finish case final completion?) {
+      const text = '{"message":"Part of a';
+      yield InferenceStreamChunk(
+        route: route,
+        textDelta: text,
+        accumulatedText: text,
+      );
+      await completion;
+    }
+    final result = await complete(request);
+    yield InferenceStreamChunk(
+      route: route,
+      textDelta: '',
+      accumulatedText: result.text,
+      structured: result.structured,
+      done: true,
+    );
   }
 }
 

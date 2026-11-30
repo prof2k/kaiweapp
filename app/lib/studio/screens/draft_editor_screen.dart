@@ -283,14 +283,26 @@ class _DraftEditorScreenState extends State<DraftEditorScreen>
                         target: target,
                         focusRequest: _aiFocusRequest,
                         onDocumentUndo: editor._restoreFromHistory,
-                        onSubmitted: (instruction, audioPath, token, history) =>
-                            editor._ai.submit(
+                        visible: showPanel,
+                        allowCloud: () => KaiweScope.of(context)
+                            .modelRuntimeSettingsRepository
+                            .settings
+                            .allowFirebaseCloudInference,
+                        onSubmitted:
+                            (
+                              instruction,
+                              audioPath,
+                              token,
+                              history,
+                              onProgress,
+                            ) => editor._ai.submit(
                               package,
                               target,
                               instruction,
                               audioPath,
                               token,
                               history,
+                              onProgress,
                             ),
                         onWholeLesson: target.blockId == null
                             ? null

@@ -125,8 +125,9 @@ void main() {
         validateStructured: (data) => data['correct'] is bool,
       );
       final chunks = await client.completeStream(request).toList();
-      expect(chunks.single.route, cloud.route);
-      expect(chunks.single.structured, {'correct': true});
+      expect(chunks.last.route, cloud.route);
+      expect(chunks.last.structured, {'correct': true});
+      expect(chunks.where((chunk) => chunk.done), hasLength(1));
       expect(local.calls, 1);
       expect(cloud.calls, 1);
 
@@ -136,6 +137,33 @@ void main() {
         throwsA(isA<InvalidInferenceResponseException>()),
       );
       expect(cloud.calls, 1);
+    },
+  );
+
+  test('device failure before any token streams cloud immediately', () async {
+    local.error = const InferenceUnavailableException('The model is busy.');
+    cloud.partial = 'Cloud draft.';
+    final chunks = await client.completeStream(_tutor).toList();
+    expect(chunks.map((chunk) => chunk.route.label), ['Cloud', 'Cloud']);
+    expect(chunks.first.accumulatedText, 'Cloud draft.');
+    expect(chunks.any((chunk) => chunk.continuingInCloud), isFalse);
+  });
+
+  test(
+    'mid-stream failure announces cloud continuation and resets text',
+    () async {
+      local.partial = 'Local draft.';
+      local.error = const InferenceUnavailableException('The model is busy.');
+      cloud.partial = 'Cloud draft.';
+      final chunks = await client.completeStream(_tutor).toList();
+      expect(chunks.map((chunk) => chunk.accumulatedText), [
+        'Local draft.',
+        '',
+        'Cloud draft.',
+        'A result.',
+      ]);
+      expect(chunks[1].continuingInCloud, isTrue);
+      expect(chunks[2].route, cloud.route);
     },
   );
 
@@ -156,6 +184,7 @@ class _Model implements InferenceClient {
   final InferenceRoute route;
   bool available = true;
   Exception? error;
+  String? partial;
   int calls = 0;
   Map<String, Object?> data = const {};
 
@@ -171,11 +200,19 @@ class _Model implements InferenceClient {
 
   @override
   Stream<InferenceStreamChunk> completeStream(InferenceRequest request) async* {
+    if (partial case final text?) {
+      yield InferenceStreamChunk(
+        route: route,
+        textDelta: text,
+        accumulatedText: text,
+      );
+    }
     final result = await complete(request);
     yield InferenceStreamChunk(
       route: route,
       textDelta: result.text,
       accumulatedText: result.text,
+      structured: result.structured,
       done: true,
     );
   }

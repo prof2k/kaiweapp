@@ -5,6 +5,10 @@ import 'inference_client.dart';
 const cloudRequiredMessage =
     'This request needs cloud inference. Turn on Allow cloud fallback in Settings and try again.';
 
+class CloudInferenceRequiredException extends InferenceUnavailableException {
+  const CloudInferenceRequiredException([super.message = cloudRequiredMessage]);
+}
+
 String inferencePrompt(InferenceRequest request) => [
   request.prompt,
   if (request.context.isNotEmpty)

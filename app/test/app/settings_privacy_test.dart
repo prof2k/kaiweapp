@@ -12,6 +12,22 @@ import 'package:kaiwe/domain/sample/sample_fractions_package.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('cloud fallback defaults on and honors a saved opt-out', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final store = await SharedPreferencesModelRuntimeSettingsStore.load(
+      preferences,
+    );
+    expect(store.loadSettings().allowFirebaseCloudInference, isTrue);
+    await store.saveSettings(
+      const ModelRuntimeSettings(allowFirebaseCloudInference: false),
+    );
+    final reloaded = await SharedPreferencesModelRuntimeSettingsStore.load(
+      preferences,
+    );
+    expect(reloaded.loadSettings().allowFirebaseCloudInference, isFalse);
+  });
+
   testWidgets('settings discloses inference boundaries and confirms deletion', (
     tester,
   ) async {
@@ -117,7 +133,7 @@ void main() {
           .modelRuntimeSettingsRepository
           .settings
           .allowFirebaseCloudInference,
-      isFalse,
+      isTrue,
     );
     expect(services.userProfileRepository.profile?.displayName, 'Nene Ade');
     expect(find.textContaining('Local app data deleted.'), findsOneWidget);

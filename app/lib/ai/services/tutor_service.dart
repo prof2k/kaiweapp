@@ -30,6 +30,7 @@ class TutorService {
     List<InferenceAttachment> attachments = const [],
     Map<String, Object?> assessmentContext = const {},
     InferenceCancellationToken? cancellationToken,
+    void Function(InferenceProgress)? onProgress,
   }) async {
     final question = block.question;
     final assessmentPrompt = _assessmentPrompt(block);
@@ -67,31 +68,36 @@ class TutorService {
           ),
       },
     };
-    final response = await _router.complete(
-      InferenceRequest(
-        systemPrompt: PromptTemplates.tutor,
-        prompt: _evaluationPrompt(
-          assessmentPrompt: assessmentPrompt,
-          textAnswer: textAnswer,
-          selectedIndex: selectedIndex,
-          selectedIndexes: sortedSelectedIndexes,
-        ),
-        audioAssetPath: audioAssetPath,
-        imageAssetPath: imageAssetPath,
-        attachments: attachments,
-        context: context,
-        expectedSchema: _feedbackSchema,
-        validateStructured: (value) {
-          final message = value['message'];
-          return value['correct'] is bool &&
-              message is String &&
-              message.trim().isNotEmpty;
-        },
-        purpose: 'tutor_assessment',
-        cancellationToken: cancellationToken,
-        maxOutputTokens: 300,
+    final request = InferenceRequest(
+      systemPrompt: PromptTemplates.tutor,
+      prompt: _evaluationPrompt(
+        assessmentPrompt: assessmentPrompt,
+        textAnswer: textAnswer,
+        selectedIndex: selectedIndex,
+        selectedIndexes: sortedSelectedIndexes,
       ),
+      audioAssetPath: audioAssetPath,
+      imageAssetPath: imageAssetPath,
+      attachments: attachments,
+      context: context,
+      expectedSchema: _feedbackSchema,
+      validateStructured: (value) {
+        final message = value['message'];
+        return value['correct'] is bool &&
+            message is String &&
+            message.trim().isNotEmpty;
+      },
+      purpose: 'tutor_assessment',
+      cancellationToken: cancellationToken,
+      maxOutputTokens: 300,
     );
+    final response = onProgress == null
+        ? await _router.complete(request)
+        : await _router.completeWithProgress(
+            request,
+            onProgress,
+            field: 'message',
+          );
     final structuredMessage = response.structured['message'];
     return TutorFeedback(
       message:

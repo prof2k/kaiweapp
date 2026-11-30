@@ -132,6 +132,7 @@ class InferenceStreamChunk {
     required this.accumulatedText,
     this.structured = const {},
     this.done = false,
+    this.continuingInCloud = false,
   });
 
   final InferenceRoute route;
@@ -139,7 +140,25 @@ class InferenceStreamChunk {
   final String accumulatedText;
   final Map<String, Object?> structured;
   final bool done;
+  final bool continuingInCloud;
+
+  /// The previous attempt emitted text. Keep it visible until cloud text arrives.
+  static const cloudContinuation = InferenceStreamChunk(
+    route: InferenceRoute.firebaseAI,
+    textDelta: '',
+    accumulatedText: '',
+    continuingInCloud: true,
+  );
 }
+
+const continuingInCloudMessage = 'Continuing in the cloud…';
+
+typedef InferenceProgress = ({
+  String text,
+  InferenceRoute route,
+  bool continuingInCloud,
+  bool done,
+});
 
 abstract class InferenceClient {
   InferenceRoute get route;
@@ -150,6 +169,36 @@ abstract class InferenceClient {
 
   Stream<InferenceStreamChunk> completeStream(InferenceRequest request);
 }
+
+/// Adapts callback-based transports and links subscription cancellation to the
+/// underlying request, including while it is waiting for its first chunk.
+Stream<InferenceStreamChunk> inferenceCallbackStream(
+  InferenceRequest request,
+  Future<void> Function(
+    InferenceRequest request,
+    void Function(InferenceStreamChunk) emit,
+  )
+  run,
+) => Stream.multi((controller) async {
+  final token = InferenceCancellationToken();
+  controller.onCancel = token.cancel;
+  final parent = request.cancellationToken;
+  if (parent != null) {
+    if (parent.isCancelled) token.cancel(parent.reason);
+    unawaited(parent.whenCancelled.then((_) => token.cancel(parent.reason)));
+  }
+  try {
+    token.throwIfCancelled();
+    await run(request.withCancellationToken(token), (chunk) {
+      if (!token.isCancelled) controller.add(chunk);
+    });
+    token.throwIfCancelled();
+  } catch (error, stackTrace) {
+    controller.addError(error, stackTrace);
+  } finally {
+    await controller.close();
+  }
+});
 
 Future<T> awaitInference<T>(
   Future<T> pending,

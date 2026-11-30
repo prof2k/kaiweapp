@@ -3,11 +3,12 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:gpt_markdown/gpt_markdown.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
 import '../../ai/inference/inference_client.dart';
+import '../../ai/inference/inference_policy.dart';
 import '../../app/theme/kaiwe_colors.dart';
 import '../../domain/models/ai_edit.dart';
 import '../kaiwe_assets.dart';
@@ -18,6 +19,7 @@ typedef KaiweAiTextSubmit =
     Future<InferenceResponse> Function(
       String instruction,
       InferenceCancellationToken cancellationToken,
+      ValueChanged<InferenceProgress> onProgress,
     );
 
 class AskKaiweAiBar extends StatefulWidget {
@@ -61,6 +63,11 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
   bool working = false;
   String? status;
   String? _retryInstruction;
+  int? _streamingIndex;
+  bool _continuingInCloud = false;
+  bool _needsCloud = false;
+  bool _followConversation = true;
+  bool _scrollScheduled = false;
 
   @override
   void initState() {
@@ -126,27 +133,8 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
                 ),
               ),
               const SizedBox(width: 12),
-              Material(
-                color: KaiweColors.ink,
-                shape: const CircleBorder(),
-                child: InkWell(
-                  onTap: working ? null : () => _submit(_controller.text),
-                  customBorder: const CircleBorder(),
-                  child: SizedBox(
-                    width: 46,
-                    height: 46,
-                    child: working
-                        ? const Padding(
-                            padding: EdgeInsets.all(13),
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.arrow_upward, color: Colors.white),
-                  ),
-                ),
-              ),
+              if (working) _stopButton(_stop),
+              _sendButton(46),
             ],
           ),
           AnimatedBuilder(
@@ -171,7 +159,10 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
             _buildStatusText(fontSize: 12, maxHeight: 70),
             if (_retryInstruction != null && !working) ...[
               const SizedBox(height: 10),
-              _RetryButton(onTap: _retryLastInstruction),
+              _AiFailureActions(
+                onRetry: _retryLastInstruction,
+                needsCloud: _needsCloud,
+              ),
             ],
           ],
         ],
@@ -206,7 +197,10 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
               if (widget.onClose != null)
                 IconButton(
                   tooltip: 'Close Kaiwe AI',
-                  onPressed: widget.onClose,
+                  onPressed: () {
+                    _stop();
+                    widget.onClose!();
+                  },
                   icon: const Icon(Icons.close, size: 20),
                 ),
             ],
@@ -243,29 +237,35 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
                         ),
                       ),
                     )
-                  : ListView.builder(
-                      key: const ValueKey('ask-kaiweAi-conversation'),
-                      controller: _conversationController,
-                      padding: EdgeInsets.zero,
-                      itemCount:
-                          _messages.length +
-                          (working ? 1 : 0) +
-                          (_retryInstruction != null && !working ? 1 : 0),
-                      itemBuilder: (context, index) {
-                        if (index < _messages.length) {
-                          return _AskKaiweAiMessageBubble(
-                            key: ValueKey('ask-kaiweAi-message:$index'),
-                            message: _messages[index],
+                  : NotificationListener<ScrollNotification>(
+                      onNotification: _trackConversationScroll,
+                      child: ListView.builder(
+                        key: const ValueKey('ask-kaiweAi-conversation'),
+                        controller: _conversationController,
+                        padding: EdgeInsets.zero,
+                        itemCount:
+                            _messages.length +
+                            (_showStreamStatus ? 1 : 0) +
+                            (_retryInstruction != null && !working ? 1 : 0),
+                        itemBuilder: (context, index) {
+                          if (index < _messages.length) {
+                            return _AskKaiweAiMessageBubble(
+                              key: ValueKey('ask-kaiweAi-message:$index'),
+                              message: _messages[index],
+                            );
+                          }
+                          if (_showStreamStatus) {
+                            return _KaiweAiThinkingBubble(
+                              continuingInCloud: _continuingInCloud,
+                            );
+                          }
+                          return _AskKaiweAiFailureBubble(
+                            message: status ?? 'Kaiwe AI could not finish.',
+                            onRetry: _retryLastInstruction,
+                            needsCloud: _needsCloud,
                           );
-                        }
-                        if (working && index == _messages.length) {
-                          return const _KaiweAiThinkingBubble();
-                        }
-                        return _AskKaiweAiFailureBubble(
-                          message: status ?? 'Kaiwe AI could not finish.',
-                          onRetry: _retryLastInstruction,
-                        );
-                      },
+                        },
+                      ),
                     ),
             ),
           ),
@@ -295,27 +295,8 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
                   ),
                 ),
                 const SizedBox(width: 8),
-                Material(
-                  color: KaiweColors.ink,
-                  shape: const CircleBorder(),
-                  child: InkWell(
-                    onTap: working ? null : () => _submit(_controller.text),
-                    customBorder: const CircleBorder(),
-                    child: SizedBox(
-                      width: 42,
-                      height: 42,
-                      child: working
-                          ? const Padding(
-                              padding: EdgeInsets.all(12),
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.arrow_upward, color: Colors.white),
-                    ),
-                  ),
-                ),
+                if (working) _stopButton(_stop),
+                _sendButton(42),
               ],
             ),
           ),
@@ -324,46 +305,118 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
     );
   }
 
+  bool get _showStreamStatus =>
+      working && (_streamingIndex == null || _continuingInCloud);
+
+  Widget _sendButton(double size) => Tooltip(
+    message: 'Send message',
+    child: Material(
+      color: KaiweColors.ink,
+      shape: const CircleBorder(),
+      child: InkWell(
+        onTap: () => _submit(_controller.text),
+        customBorder: const CircleBorder(),
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: const Icon(Icons.arrow_upward, color: Colors.white),
+        ),
+      ),
+    ),
+  );
+
   Future<void> _submit(String value, {bool addUserMessage = true}) async {
     final instruction = value.trim();
-    if (instruction.isEmpty || widget.onSubmitted == null) return;
-    if (working) return;
+    final submit = widget.onSubmitted;
+    if (instruction.isEmpty || submit == null) return;
+    if (working) _stop();
     final token = _requestToken = InferenceCancellationToken();
     setState(() {
       working = true;
+      _followConversation = true;
       _route = null;
-      _retryInstruction = null;
+      _retryInstruction = instruction;
+      _needsCloud = false;
       status = 'Kaiwe AI is thinking…';
       if (addUserMessage) {
         _messages.add(_AskKaiweAiMessage.user(instruction));
         _controller.clear();
+      } else if (_messages.lastOrNull?.note != null) {
+        _messages.removeLast();
       }
     });
     _scrollConversationToBottom();
     try {
-      final result = await widget.onSubmitted!(
+      final result = await submit(
         _instructionWithConversation(instruction),
         token,
+        (progress) {
+          if (!mounted || _requestToken != token || progress.done) return;
+          setState(() {
+            _continuingInCloud = progress.continuingInCloud;
+            if (_continuingInCloud) {
+              if (_streamingIndex == null) _route = progress.route;
+              status = continuingInCloudMessage;
+            } else {
+              _showReply(progress.text, progress.route);
+            }
+          });
+          _scrollConversationToBottom();
+        },
       );
-      if (!mounted) return;
+      if (!mounted || _requestToken != token) return;
       setState(() {
-        _route = result.route;
-        status = result.text;
-        _messages.add(_AskKaiweAiMessage.kaiweAi(result.text, result.route));
+        _showReply(result.text, result.route);
+        working = false;
+        _requestToken = null;
+        _streamingIndex = null;
+        _continuingInCloud = false;
+        _retryInstruction = null;
       });
+      _scrollConversationToBottom();
     } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _retryInstruction = instruction;
-        status = inferenceErrorMessage(error);
-      });
-    } finally {
-      _requestToken = null;
-      if (mounted) {
-        setState(() => working = false);
-        _scrollConversationToBottom();
-      }
+      if (!mounted || _requestToken != token) return;
+      _finishWithError(inferenceErrorMessage(error), error: error);
     }
+  }
+
+  void _showReply(String text, InferenceRoute route) {
+    final message = _AskKaiweAiMessage.kaiweAi(text, route);
+    if (_streamingIndex case final index?) {
+      _messages[index] = message;
+    } else {
+      _streamingIndex = _messages.length;
+      _messages.add(message);
+    }
+    status = text;
+    _route = route;
+  }
+
+  void _stop() {
+    if (!working) return;
+    _requestToken?.cancel();
+    _finishWithError('Response stopped.');
+  }
+
+  void _finishWithError(String message, {Object? error}) {
+    setState(() {
+      if (_streamingIndex case final index?) {
+        final partial = _messages[index];
+        _messages[index] = _AskKaiweAiMessage.kaiweAi(
+          partial.text,
+          partial.route!,
+          note: error == null ? 'Response stopped' : 'Incomplete response',
+        );
+      }
+      _streamingIndex = null;
+      _requestToken = null;
+      _continuingInCloud = false;
+      working = false;
+      _needsCloud = error is CloudInferenceRequiredException;
+      _route = null;
+      status = message;
+    });
+    _scrollConversationToBottom();
   }
 
   void _retryLastInstruction() {
@@ -382,7 +435,25 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _statusText(fontSize: fontSize),
+            if (_messages.lastOrNull case final partial?
+                when _retryInstruction != null &&
+                    !working &&
+                    partial.note != null)
+              KaiweCourseText(
+                partial.text,
+                style: TextStyle(fontSize: fontSize),
+              ),
+            if (_route != null && !(_streamingIndex == null && working))
+              KaiweCourseText(
+                _streamingIndex == null
+                    ? status!
+                    : _messages[_streamingIndex!].text,
+                style: TextStyle(fontSize: fontSize),
+              )
+            else
+              _statusText(fontSize: fontSize),
+            if (working && _streamingIndex != null && _continuingInCloud)
+              _statusText(fontSize: fontSize),
             if (_route case final route?) ...[
               const SizedBox(height: 6),
               InferenceSourceBadge(route: route),
@@ -411,7 +482,13 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
             _messages.last.text == instruction
         ? _messages.take(_messages.length - 1)
         : _messages;
-    final recent = priorMessages.toList().reversed.take(8).toList().reversed;
+    final recent = priorMessages
+        .where((message) => message.note == null)
+        .toList()
+        .reversed
+        .take(8)
+        .toList()
+        .reversed;
     if (recent.isEmpty) return instruction;
     final transcript = recent
         .map(
@@ -425,14 +502,40 @@ class _AskKaiweAiBarState extends State<AskKaiweAiBar>
         'Latest student message:\n$instruction';
   }
 
+  bool _trackConversationScroll(ScrollNotification notification) {
+    if (notification is ScrollUpdateNotification &&
+        notification.dragDetails != null) {
+      _followConversation = notification.metrics.extentAfter < 36;
+    } else if (notification is UserScrollNotification) {
+      _followConversation = notification.direction == ScrollDirection.forward
+          ? false
+          : notification.metrics.extentAfter < 36;
+    }
+    return false;
+  }
+
   void _scrollConversationToBottom() {
+    if (!_followConversation || _scrollScheduled) return;
+    _scrollScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_conversationController.hasClients) return;
-      _conversationController.animateTo(
-        _conversationController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-      );
+      _scrollScheduled = false;
+      if (!mounted ||
+          !_followConversation ||
+          !_conversationController.hasClients) {
+        return;
+      }
+      final position = _conversationController.position;
+      if (MediaQuery.disableAnimationsOf(context)) {
+        position.jumpTo(position.maxScrollExtent);
+      } else if (position.extentAfter > 0) {
+        unawaited(
+          position.animateTo(
+            position.maxScrollExtent,
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOut,
+          ),
+        );
+      }
     });
   }
 }
@@ -442,16 +545,21 @@ class _AskKaiweAiMessage {
     required this.role,
     required this.text,
     this.route,
+    this.note,
   });
 
   const _AskKaiweAiMessage.user(String text) : this._(role: 'user', text: text);
 
-  const _AskKaiweAiMessage.kaiweAi(String text, InferenceRoute route)
-    : this._(role: 'assistant', text: text, route: route);
+  const _AskKaiweAiMessage.kaiweAi(
+    String text,
+    InferenceRoute route, {
+    String? note,
+  }) : this._(role: 'assistant', text: text, route: route, note: note);
 
   final String role;
   final String text;
   final InferenceRoute? route;
+  final String? note;
 }
 
 class _AskKaiweAiMessageBubble extends StatelessWidget {
@@ -489,7 +597,7 @@ class _AskKaiweAiMessageBubble extends StatelessWidget {
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  GptMarkdown(
+                  KaiweCourseText(
                     message.text,
                     style: const TextStyle(
                       color: KaiweColors.ink,
@@ -497,6 +605,8 @@ class _AskKaiweAiMessageBubble extends StatelessWidget {
                       height: 1.45,
                     ),
                   ),
+                  if (message.note case final note?)
+                    Text(note, style: _streamStatusStyle),
                   if (message.route case final route?) ...[
                     const SizedBox(height: 6),
                     InferenceSourceBadge(route: route),
@@ -512,10 +622,12 @@ class _AskKaiweAiFailureBubble extends StatelessWidget {
   const _AskKaiweAiFailureBubble({
     required this.message,
     required this.onRetry,
+    required this.needsCloud,
   });
 
   final String message;
   final VoidCallback onRetry;
+  final bool needsCloud;
 
   @override
   Widget build(BuildContext context) {
@@ -541,7 +653,7 @@ class _AskKaiweAiFailureBubble extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
-            _RetryButton(onTap: onRetry),
+            _AiFailureActions(onRetry: onRetry, needsCloud: needsCloud),
           ],
         ),
       ),
@@ -555,6 +667,7 @@ typedef KaiweAiPanelSubmit =
       String? audioPath,
       InferenceCancellationToken cancellationToken,
       List<KaiweAiEditTurn> history,
+      ValueChanged<InferenceProgress> onProgress,
     );
 
 class KaiweAiPanelReply {
@@ -599,6 +712,8 @@ class KaiweAiEditPanel extends StatefulWidget {
     this.onWholeLesson,
     this.focusRequest = 0,
     this.onDocumentUndo,
+    this.allowCloud,
+    this.visible = true,
     super.key,
   });
 
@@ -608,6 +723,8 @@ class KaiweAiEditPanel extends StatefulWidget {
   final VoidCallback? onWholeLesson;
   final int focusRequest;
   final ValueChanged<bool>? onDocumentUndo;
+  final bool Function()? allowCloud;
+  final bool visible;
 
   @override
   State<KaiweAiEditPanel> createState() => _KaiweAiEditPanelState();
@@ -621,8 +738,14 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
   final _messages = <_EditPanelMessage>[];
   InferenceCancellationToken? _token;
   bool _working = false;
+  bool _receivingResponse = false;
   bool _showThinking = false;
   bool _recording = false;
+  bool _recorderBusy = false;
+  int _recordingEpoch = 0;
+  int? _streamingIndex;
+  bool _continuingInCloud = false;
+  bool _needsCloud = false;
   String? _error;
   Future<void> Function()? _retry;
 
@@ -636,15 +759,20 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
   void didUpdateWidget(covariant KaiweAiEditPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.focusRequest != oldWidget.focusRequest) _focus.requestFocus();
+    if (!widget.visible && oldWidget.visible) {
+      _stopResponse();
+      _discardRecording();
+    }
   }
 
   @override
   void dispose() {
     _token?.cancel();
+    _recordingEpoch++;
     _input.dispose();
     _focus.dispose();
     _scroll.dispose();
-    if (_recorder case final recorder?) unawaited(recorder.dispose());
+    _releaseRecorder();
     super.dispose();
   }
 
@@ -687,7 +815,11 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
                     ),
                     IconButton(
                       tooltip: 'Close Kaiwe AI',
-                      onPressed: widget.onClose,
+                      onPressed: () {
+                        _stopResponse();
+                        _discardRecording();
+                        widget.onClose();
+                      },
                       icon: const Icon(Icons.close, size: 18),
                     ),
                   ],
@@ -728,10 +860,13 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
                     : ListView.builder(
                         controller: _scroll,
                         padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
-                        itemCount: _messages.length + (_showThinking ? 1 : 0),
+                        itemCount:
+                            _messages.length + (_showStreamStatus ? 1 : 0),
                         itemBuilder: (context, index) =>
                             index == _messages.length
-                            ? const _KaiweAiThinkingBubble()
+                            ? _KaiweAiThinkingBubble(
+                                continuingInCloud: _continuingInCloud,
+                              )
                             : _buildMessage(_messages[index]),
                       ),
               ),
@@ -748,9 +883,21 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
                           fontSize: 12,
                         ),
                       ),
-                      if (_retry case final retry?)
-                        _RetryButton(onTap: () => unawaited(retry())),
+                      _AiFailureActions(
+                        onRetry: _retry == null
+                            ? null
+                            : () => unawaited(_retry!()),
+                        needsCloud: _needsCloud,
+                      ),
                     ],
+                  ),
+                ),
+              if (_recording)
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+                  child: Text(
+                    '● Recording voice note…',
+                    style: TextStyle(color: Color(0xFF9F2F24), fontSize: 12),
                   ),
                 ),
               Padding(
@@ -809,17 +956,23 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
             ),
           ),
         ),
-        IconButton(
-          tooltip: _recording ? 'Stop recording' : 'Record voice note',
-          onPressed: _working ? null : _toggleRecording,
-          icon: Icon(
-            _recording ? Icons.stop_circle_outlined : Icons.mic_none,
-            size: 19,
+        if (_receivingResponse)
+          _stopButton(_stopResponse)
+        else
+          IconButton(
+            tooltip: _recording ? 'Stop recording' : 'Record voice note',
+            onPressed: _working || _recorderBusy ? null : _toggleRecording,
+            icon: Icon(
+              _recording ? Icons.stop_circle_outlined : Icons.mic_none,
+              color: _recording ? const Color(0xFF9F2F24) : null,
+              size: 19,
+            ),
           ),
-        ),
         IconButton(
           tooltip: 'Send instruction',
-          onPressed: _working || _recording ? null : _submitText,
+          onPressed: _working || _recording || _recorderBusy
+              ? null
+              : _submitText,
           icon: const Icon(Icons.arrow_upward_rounded, size: 20),
         ),
       ],
@@ -852,7 +1005,9 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
               ),
             ),
           ),
-          if (reply?.response.route case final route?)
+          if (message.note case final note?)
+            Text(note, style: _streamStatusStyle),
+          if ((reply?.response.route ?? message.route) case final route?)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: InferenceSourceBadge(route: route),
@@ -923,7 +1078,7 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
 
   void _submitText() {
     final text = _input.text.trim();
-    if (text.isEmpty || _working || _recording) return;
+    if (text.isEmpty || _working || _recording || _recorderBusy) return;
     _input.clear();
     unawaited(_submit(text, null));
   }
@@ -931,7 +1086,9 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
   Future<void> _submit(String text, String? audioPath) async {
     final target = widget.target;
     final scope = (target.blockId, target.selectedText);
-    final scopedMessages = _messages.where((message) => message.scope == scope);
+    final scopedMessages = _messages.where(
+      (message) => message.scope == scope && message.note == null,
+    );
     final previous = scopedMessages
         .where((message) => !message.user)
         .lastOrNull;
@@ -960,96 +1117,245 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
     setState(() => _messages.add(_EditPanelMessage(text, scope: scope)));
     final submit = widget.onSubmitted;
     Future<void> attempt() async {
-      final token = _token = InferenceCancellationToken();
-      try {
-        var reply = await submit(text, audioPath, token, history);
-        if (!mounted) return;
-        if (confirmed && reply.change == null) {
-          final change = await previous!.reply!.onApply!();
-          reply = KaiweAiPanelReply(
-            response: KaiweAiEditResponse(
-              message: 'I applied the proposed edit.',
-              route: reply.response.route,
-            ),
-            change: change,
-          );
-        }
-        if (!mounted) return;
-        setState(() {
-          if (confirmed) previous!.proposalResolved = true;
-          _messages.add(
-            _EditPanelMessage(
-              reply.response.message,
-              scope: scope,
-              reply: reply,
-            ),
-          );
-        });
-      } finally {
-        _token = null;
-      }
+      if (_working) return;
+      final token = InferenceCancellationToken();
+      if (_messages.lastOrNull?.note != null) _messages.removeLast();
+      await _perform(
+        () async {
+          var reply = await submit(text, audioPath, token, history, (progress) {
+            if (!mounted || _token != token) return;
+            setState(() {
+              if (progress.done) {
+                _receivingResponse = false;
+                _continuingInCloud = false;
+                return;
+              }
+              _continuingInCloud = progress.continuingInCloud;
+              if (!_continuingInCloud) {
+                _setAssistantMessage(
+                  _EditPanelMessage(
+                    progress.text,
+                    scope: scope,
+                    route: progress.route,
+                    user: false,
+                  ),
+                );
+              }
+            });
+            _scrollToLatest();
+          });
+          token.throwIfCancelled();
+          if (!mounted) return;
+          if (confirmed && reply.change == null) {
+            final change = await previous!.reply!.onApply!();
+            reply = KaiweAiPanelReply(
+              response: KaiweAiEditResponse(
+                message: 'I applied the proposed edit.',
+                route: reply.response.route,
+              ),
+              change: change,
+            );
+          }
+          if (!mounted || _token != token) return;
+          setState(() {
+            if (confirmed) previous!.proposalResolved = true;
+            _setAssistantMessage(
+              _EditPanelMessage(
+                reply.response.message,
+                scope: scope,
+                reply: reply,
+                user: false,
+              ),
+            );
+          });
+        },
+        retry: attempt,
+        token: token,
+      );
     }
 
-    await _perform(attempt, retry: () => _perform(attempt));
+    await attempt();
+  }
+
+  bool get _showStreamStatus =>
+      _showThinking && (_streamingIndex == null || _continuingInCloud);
+
+  void _setAssistantMessage(_EditPanelMessage message) {
+    if (_streamingIndex case final index?) {
+      _messages[index] = message;
+    } else {
+      _streamingIndex = _messages.length;
+      _messages.add(message);
+    }
+  }
+
+  void _stopResponse() {
+    final token = _token;
+    if (token == null || !_receivingResponse) return;
+    token.cancel();
+    setState(() {
+      _markIncomplete('Response stopped');
+      _error = 'Response stopped.';
+      _resetResponse();
+    });
+  }
+
+  void _markIncomplete(String note) {
+    if (_streamingIndex case final index?) _messages[index].note = note;
+  }
+
+  void _resetResponse() {
+    _token = null;
+    _streamingIndex = null;
+    _continuingInCloud = false;
+    _receivingResponse = false;
+    _working = false;
+    _showThinking = false;
   }
 
   Future<void> _perform(
     Future<void> Function() operation, {
     Future<void> Function()? retry,
     bool thinking = true,
+    InferenceCancellationToken? token,
   }) async {
     if (_working) return;
     setState(() {
+      _token = token;
+      _receivingResponse = token != null;
       _working = true;
       _showThinking = thinking;
       _error = null;
-      _retry = null;
+      _needsCloud = false;
+      _retry = retry;
     });
     if (thinking) _scrollToLatest();
     try {
       await operation();
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || (token != null && _token != token)) return;
       setState(() {
+        _markIncomplete('Incomplete response');
         _error = error is StateError
             ? error.message
             : inferenceErrorMessage(error);
-        _retry = retry;
+        _needsCloud = error is CloudInferenceRequiredException;
       });
     } finally {
-      if (mounted) {
-        setState(() {
-          _working = false;
-          _showThinking = false;
-        });
+      if (mounted && (token == null || _token == token)) {
+        setState(_resetResponse);
         if (thinking) _scrollToLatest();
       }
     }
   }
 
-  Future<void> _toggleRecording() async {
-    try {
-      final recorder = _recorder ??= AudioRecorder();
-      if (_recording) {
-        final path = await recorder.stop();
-        if (!mounted) return;
-        setState(() => _recording = false);
-        if (path != null) await _submit('Voice note', path);
-        return;
-      }
-      if (!await recorder.hasPermission()) {
-        throw StateError('Allow microphone access to record a voice note.');
-      }
-      final directory = await getTemporaryDirectory();
-      final path =
-          '${directory.path}${Platform.pathSeparator}kaiwe-edit-${DateTime.now().microsecondsSinceEpoch}.m4a';
-      await recorder.start(
-        const RecordConfig(encoder: AudioEncoder.aacLc),
-        path: path,
+  void _requireVoiceCloud() {
+    if (widget.allowCloud?.call() == false) {
+      throw const CloudInferenceRequiredException(
+        'Voice notes need cloud inference. Turn on Allow cloud fallback in Settings and try again.',
       );
-      if (mounted) setState(() => _recording = true);
+    }
+  }
+
+  Future<void> _toggleRecording() async {
+    if (_recorderBusy || _working) return;
+    final epoch = ++_recordingEpoch;
+    final stopping = _recording;
+    setState(() {
+      _recorderBusy = true;
+      _error = null;
+      _retry = null;
+      _needsCloud = false;
+    });
+    String? path;
+    var started = false;
+    try {
+      if (stopping) {
+        path = await _recorder!.stop().timeout(const Duration(seconds: 10));
+        _requireVoiceCloud();
+        if (path == null) {
+          throw StateError('No voice note was saved. Record it again.');
+        }
+      } else {
+        _requireVoiceCloud();
+        final recorder = _recorder ??= AudioRecorder();
+        if (!await recorder.hasPermission()) {
+          throw StateError('Allow microphone access to record a voice note.');
+        }
+        final directory = await getTemporaryDirectory();
+        if (!mounted || epoch != _recordingEpoch) return;
+        final outputPath =
+            '${directory.path}${Platform.pathSeparator}kaiwe-edit-${DateTime.now().microsecondsSinceEpoch}.m4a';
+        await recorder.start(
+          const RecordConfig(encoder: AudioEncoder.aacLc),
+          path: outputPath,
+        );
+        started = true;
+      }
     } catch (error) {
-      if (mounted) setState(() => _error = inferenceErrorMessage(error));
+      if (path != null) unawaited(_deleteVoiceNote(path));
+      if (!mounted || epoch != _recordingEpoch) return;
+      _releaseRecorder();
+      setState(() {
+        _error = error is StateError
+            ? error.message
+            : inferenceErrorMessage(
+                error,
+                fallback: 'Could not record the voice note. Try again.',
+              );
+        _needsCloud = error is CloudInferenceRequiredException;
+        _retry = _toggleRecording;
+      });
+      return;
+    } finally {
+      if (mounted && epoch == _recordingEpoch) {
+        setState(() {
+          _recording = started;
+          _recorderBusy = false;
+        });
+      }
+    }
+    if (mounted && epoch == _recordingEpoch && path != null) {
+      await _submit('Voice note', path);
+    } else if (path != null) {
+      unawaited(_deleteVoiceNote(path));
+    }
+  }
+
+  Future<void> _deleteVoiceNote(String path) async {
+    try {
+      await File(path).delete();
+    } on FileSystemException {
+      // The recorder may already have removed the file.
+    }
+  }
+
+  void _discardRecording() {
+    if (!_recording && !_recorderBusy) return;
+    _recordingEpoch++;
+    setState(() {
+      _recording = false;
+      _recorderBusy = false;
+    });
+    _releaseRecorder();
+  }
+
+  void _releaseRecorder() {
+    final recorder = _recorder;
+    _recorder = null;
+    if (recorder != null) unawaited(_disposeRecorder(recorder));
+  }
+
+  Future<void> _disposeRecorder(AudioRecorder recorder) async {
+    try {
+      await recorder.cancel();
+    } on Exception {
+      // The recorder can already be stopped after a platform error.
+    }
+    try {
+      await recorder.dispose();
+    } on Exception {
+      // The composer is idle even if the platform recorder is unavailable.
     }
   }
 
@@ -1073,17 +1379,23 @@ class _KaiweAiEditPanelState extends State<KaiweAiEditPanel> {
 }
 
 class _EditPanelMessage {
-  _EditPanelMessage(this.text, {required this.scope, this.reply})
-    : change = reply?.change;
+  _EditPanelMessage(
+    this.text, {
+    required this.scope,
+    this.reply,
+    this.route,
+    this.user = true,
+  }) : change = reply?.change;
 
   final String text;
   final (String?, String?) scope;
   final KaiweAiPanelReply? reply;
+  final InferenceRoute? route;
+  final bool user;
+  String? note;
   KaiweAiChange? change;
   bool dismissed = false;
   bool proposalResolved = false;
-
-  bool get user => reply == null;
 }
 
 Widget _editPreview(String text, {bool removed = false}) => KaiweCourseText(
@@ -1196,18 +1508,53 @@ class _RetryButton extends StatelessWidget {
   }
 }
 
-class _KaiweAiThinkingBubble extends StatelessWidget {
-  const _KaiweAiThinkingBubble();
+const _streamStatusStyle = TextStyle(color: KaiweColors.mutedInk, fontSize: 13);
+
+Widget _stopButton(VoidCallback onStop) => IconButton(
+  tooltip: 'Stop response',
+  onPressed: onStop,
+  icon: const Icon(Icons.stop_rounded, size: 20),
+);
+
+class _AiFailureActions extends StatelessWidget {
+  const _AiFailureActions({required this.onRetry, required this.needsCloud});
+
+  final VoidCallback? onRetry;
+  final bool needsCloud;
 
   @override
   Widget build(BuildContext context) {
-    return const Align(
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      children: [
+        if (onRetry case final callback?) _RetryButton(onTap: callback),
+        if (needsCloud)
+          TextButton(
+            onPressed: () => Navigator.of(context).pushNamed('/settings'),
+            child: const Text('Open Settings'),
+          ),
+      ],
+    );
+  }
+}
+
+class _KaiweAiThinkingBubble extends StatelessWidget {
+  const _KaiweAiThinkingBubble({required this.continuingInCloud});
+
+  final bool continuingInCloud;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
       alignment: Alignment.centerLeft,
       child: Padding(
-        padding: EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.only(bottom: 12),
         child: Text(
-          'Kaiwe AI is thinking...',
-          style: TextStyle(color: KaiweColors.mutedInk, fontSize: 13),
+          continuingInCloud
+              ? continuingInCloudMessage
+              : 'Kaiwe AI is thinking…',
+          style: _streamStatusStyle,
         ),
       ),
     );

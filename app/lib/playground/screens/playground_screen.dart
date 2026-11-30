@@ -569,6 +569,7 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
   final _supportKey = GlobalKey();
   final _progressKey = GlobalKey();
   String activeTab = 'learn';
+  bool _showAi = true;
 
   static const _tabs = [
     CourseHeroTabData(id: 'learn', label: 'Lesson', asset: KaiweAssets.modules),
@@ -622,7 +623,7 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
               const sideChatWidth = 376.0;
               const sideChatGap = 54.0;
               final contentLeft = _heroTitleStartFor(viewport.maxWidth);
-              final showSideChat = viewport.maxWidth >= 1100;
+              final showSideChat = _showAi && viewport.maxWidth >= 1100;
               return Stack(
                 children: [
                   NotificationListener<UserScrollNotification>(
@@ -702,10 +703,11 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
                           emptyText:
                               'Stuck or curious? Ask Kaiwe AI for a hint, a simpler explanation, or another example from this lesson.',
                           onSubmitted: _askKaiweAi,
+                          onClose: () => setState(() => _showAi = false),
                         ),
                       ),
                     )
-                  else
+                  else if (_showAi)
                     Positioned(
                       left: 24,
                       right: 24,
@@ -809,7 +811,10 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
   }
 
   void _selectTab(String tabId) {
-    setState(() => activeTab = tabId);
+    setState(() {
+      activeTab = tabId;
+      if (tabId == 'support') _showAi = true;
+    });
     final key = switch (tabId) {
       'learn' => _learnKey,
       'support' => _supportKey,
@@ -863,12 +868,13 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
   Future<InferenceResponse> _askKaiweAi(
     String instruction,
     InferenceCancellationToken cancellationToken,
+    ValueChanged<InferenceProgress> onProgress,
   ) {
     widget.viewModel.recordKaiweAiInteraction();
     final services = KaiweScope.of(context);
     final viewModel = widget.viewModel;
     final lesson = viewModel.selectedLesson;
-    return services.router.complete(
+    return services.router.completeWithProgress(
       InferenceRequest(
         systemPrompt: PromptTemplates.playgroundTutor,
         purpose: 'student_tutor',
@@ -891,6 +897,7 @@ class _StudentLessonScreenState extends State<StudentLessonScreen>
           'masteryThreshold': viewModel.masteryThreshold,
         },
       ),
+      onProgress,
     );
   }
 }
@@ -1423,13 +1430,20 @@ class _LessonRunnerSection extends StatelessWidget {
                     onImage: () => viewModel.answerImage(block),
                   ),
                   if (viewModel.feedbackBlockId == block.id &&
-                      viewModel.feedback != null)
+                      (viewModel.feedback != null ||
+                          viewModel.feedbackStatus != null))
                     Padding(
                       key: ValueKey('playground-feedback:${block.id}'),
                       padding: const EdgeInsets.only(bottom: 26),
                       child: _TutorFeedback(
-                        message: viewModel.feedback!,
+                        message: viewModel.feedback,
                         route: viewModel.feedbackRoute,
+                        status: viewModel.feedbackStatus,
+                        needsCloud: viewModel.feedbackNeedsCloud,
+                        onRetry: viewModel.retryFeedback,
+                        onStop: viewModel.evaluating
+                            ? viewModel.stopEvaluation
+                            : null,
                       ),
                     ),
                 ],
@@ -2314,10 +2328,21 @@ class KaiweActionButton extends StatelessWidget {
 }
 
 class _TutorFeedback extends StatelessWidget {
-  const _TutorFeedback({required this.message, this.route});
+  const _TutorFeedback({
+    required this.message,
+    this.route,
+    this.status,
+    this.needsCloud = false,
+    this.onRetry,
+    this.onStop,
+  });
 
-  final String message;
+  final String? message;
   final InferenceRoute? route;
+  final String? status;
+  final bool needsCloud;
+  final VoidCallback? onRetry;
+  final VoidCallback? onStop;
 
   @override
   Widget build(BuildContext context) {
@@ -2336,11 +2361,42 @@ class _TutorFeedback extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                KaiweCourseText(message, style: const TextStyle(height: 1.55)),
+                if (message case final feedback?)
+                  KaiweCourseText(
+                    feedback,
+                    style: const TextStyle(height: 1.55),
+                  ),
+                if (status case final detail? when detail.isNotEmpty)
+                  Text(
+                    detail,
+                    style: const TextStyle(color: KaiweColors.mutedInk),
+                  ),
                 if (route case final source?) ...[
                   const SizedBox(height: 6),
                   InferenceSourceBadge(route: source),
                 ],
+                if (onStop != null || onRetry != null || needsCloud)
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      if (onStop != null)
+                        TextButton(
+                          onPressed: onStop,
+                          child: const Text('Stop check'),
+                        ),
+                      if (onRetry != null)
+                        TextButton(
+                          onPressed: onRetry,
+                          child: const Text('Retry'),
+                        ),
+                      if (needsCloud)
+                        TextButton(
+                          onPressed: () =>
+                              Navigator.of(context).pushNamed('/settings'),
+                          child: const Text('Open Settings'),
+                        ),
+                    ],
+                  ),
               ],
             ),
           ),

@@ -40,25 +40,40 @@ class AppleInferenceClient implements InferenceClient {
 
   @override
   Stream<InferenceStreamChunk> completeStream(InferenceRequest request) async* {
-    if (canRunOnDevice(request)) {
-      // Publish one result after validation so fallback never mixes two sources.
-      final response = await complete(request);
-      yield InferenceStreamChunk(
-        route: response.route,
-        textDelta: response.text,
-        accumulatedText: response.text,
-        structured: response.structured,
-        done: true,
-      );
-    } else {
-      yield* (await _cloudClient(request)).completeStream(request);
+    request.cancellationToken?.throwIfCancelled();
+    if (canRunOnDevice(request) && await _systemModel.isAvailable) {
+      var emittedText = false;
+      try {
+        await for (final chunk in _systemModel.completeStream(request)) {
+          request.cancellationToken?.throwIfCancelled();
+          if (chunk.done) {
+            validateStructuredResponse(request, chunk.structured);
+            if (chunk.accumulatedText.trim().isEmpty) {
+              throw const InvalidInferenceResponseException();
+            }
+            yield chunk;
+            return;
+          }
+          emittedText |= chunk.accumulatedText.trim().isNotEmpty;
+          yield chunk;
+        }
+        throw const InvalidInferenceResponseException();
+      } on InferenceUnavailableException catch (error) {
+        request.cancellationToken?.throwIfCancelled();
+        if (!_allowCloud()) {
+          if (error is InvalidInferenceResponseException) rethrow;
+          throw CloudInferenceRequiredException(error.message);
+        }
+        if (emittedText) yield InferenceStreamChunk.cloudContinuation;
+      }
     }
+    yield* (await _cloudClient(request)).completeStream(request);
   }
 
   Future<InferenceClient> _cloudClient(InferenceRequest request) async {
     request.cancellationToken?.throwIfCancelled();
     if (!_allowCloud()) {
-      throw InferenceUnavailableException(
+      throw CloudInferenceRequiredException(
         canRunOnDevice(request)
             ? 'The on-device model is unavailable. Check Apple Intelligence or allow cloud fallback in Settings.'
             : cloudRequiredMessage,
