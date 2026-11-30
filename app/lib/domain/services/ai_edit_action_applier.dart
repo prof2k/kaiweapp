@@ -164,8 +164,26 @@ class AiEditActionApplier {
   LessonBlock? _blockFromPayload(Map<String, dynamic> payload) {
     if (payload.isEmpty) return null;
     final type = payload['type'] as String?;
-    if (type == 'markdown' ||
-        type == 'quiz' ||
+    if (type == 'markdown') {
+      final markdown = (payload['content'] ?? payload['text']) as String?;
+      if (markdown == null || markdown.trim().isEmpty) return null;
+      final lesson = LessonDraft.fromJson({
+        'id': 'generated',
+        'title': 'Generated',
+        'content': [
+          {...payload, 'content': markdown},
+        ],
+      });
+      if (lesson.blocks.length == 1) return lesson.blocks.single;
+      // One insertion has one anchor and one new block. Preserve composite
+      // Markdown in a paragraph when it parses into several blocks.
+      return LessonBlock(
+        id: 'generated-block',
+        type: LessonBlockType.paragraph,
+        text: markdown,
+      );
+    }
+    if (type == 'quiz' ||
         type == 'textInput' ||
         type == 'audioResponse' ||
         type == 'imageResponse') {

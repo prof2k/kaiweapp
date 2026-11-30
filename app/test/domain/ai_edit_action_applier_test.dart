@@ -300,6 +300,30 @@ void main() {
     );
   });
 
+  test('Kaiwe AI inserts new Markdown after the requested block', () {
+    const applier = AiEditActionApplier();
+    final package = LearnDocument.fromPackage(
+      buildSampleFractionsPackage(),
+    ).package;
+    final lesson = package.course.lessons.last;
+    final anchor = lesson.blocks.first;
+    const example = 'Divide a ripe mango into four equal quarters.';
+    final action = KaiweAiEditAction(
+      type: KaiweAiEditActionType.insertAfter,
+      targetId: anchor.id,
+      lessonId: lesson.id,
+      content: example,
+    ).toAiEditAction()!;
+
+    final blocks = applier.apply(package, action).course.lessons.last.blocks;
+    expect(blocks.first.id, anchor.id);
+    expect(blocks[1].text, example);
+    expect(
+      blocks.skip(2).map((block) => block.id),
+      lesson.blocks.skip(1).map((block) => block.id),
+    );
+  });
+
   test('Kaiwe AI create quiz action maps into section insert', () {
     const applier = AiEditActionApplier();
     final package = buildSampleFractionsPackage();
